@@ -1,0 +1,481 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+import '../theme.dart';
+import 'agent_material.dart';
+import 'cards.dart';
+
+/// 卡片画在对话里，样子沿用「心声岛」这套材质：磨砂底、同一族圆角、
+/// 衬线标题 + 无衬线正文，不另起一套样式。
+///
+/// 选择卡的选项、确认键都做成 44 高的整行，指头点得准；点过之后
+/// 卡面留在原位但不再响应（历史里也一样）。
+class HandCardView extends StatefulWidget {
+  const HandCardView({
+    super.key,
+    required this.card,
+    required this.baseUrl,
+    required this.token,
+    this.answered = false,
+    this.onPick,
+    this.onMessage,
+    this.enableWebView = true,
+  });
+
+  final HandCard card;
+  final String baseUrl;
+  final String token;
+
+  /// 历史里重画时置 true：选项变灰，确认键不再出现。
+  final bool answered;
+  final void Function(HandCard card, HandCardOption option)? onPick;
+  final void Function(String text)? onMessage;
+
+  /// 测试里没有平台视图，关掉它只画标题和提示。
+  final bool enableWebView;
+
+  @override
+  State<HandCardView> createState() => _HandCardViewState();
+}
+
+class _HandCardViewState extends State<HandCardView> {
+  int _picked = -1;
+  WebViewController? _web;
+  double _freeHeight = 220;
+  bool _customOpen = false;
+  final TextEditingController _custom = TextEditingController();
+
+  bool get _canUseWebView {
+    if (!widget.enableWebView) return false;
+    if (kIsWeb) return false;
+    try {
+      return !Platform.environment.containsKey('FLUTTER_TEST');
+    } catch (_) {
+      return true;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.card.isFree && _canUseWebView) _bootFreeCard();
+  }
+
+  @override
+  void dispose() {
+    _custom.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant HandCardView old) {
+    super.didUpdateWidget(old);
+    if (old.card.id != widget.card.id && widget.card.isFree) {
+      _web = null;
+      _freeHeight = 220;
+      if (_canUseWebView) _bootFreeCard();
+    }
+  }
+
+  void _bootFreeCard() {
+    final base = widget.baseUrl.endsWith('/')
+        ? widget.baseUrl
+        : '${widget.baseUrl}/';
+    final controller = WebViewController();
+    controller
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.transparent)
+      ..addJavaScriptChannel('HanaCard', onMessageReceived: _onBridge)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) => _injectBridge(controller),
+          onNavigationRequest: (req) {
+            final uri = Uri.tryParse(req.url);
+            if (uri != null && (uri.scheme == 'hcard' || uri.scheme == 'about')) {
+              if (uri.scheme == 'hcard' && uri.host == 'send') {
+                final text = uri.queryParameters['text'] ?? '';
+                if (text.trim().isNotEmpty) widget.onMessage?.call(text.trim());
+              }
+              return NavigationDecision.prevent;
+            }
+            return NavigationDecision.navigate;
+          },
+        ),
+      )
+      ..loadRequest(Uri.parse('${base}api/cards/${widget.card.id}'));
+    if (mounted) setState(() => _web = controller);
+    _web = controller;
+  }
+
+  /// 卡片页本来是往网页的父窗口 postMessage；在 WebView 里没有父窗口，
+  /// 把 postMessage 接到原生通道上，高度和「回话」就都通了。
+  void _injectBridge(WebViewController controller) {
+    const js = '''
+(function(){
+  if (window.__hanaBridged) return;
+  window.__hanaBridged = 1;
+  var post = function(m){
+    try { HanaCard.postMessage(JSON.stringify(m)); } catch (e) {}
+  };
+  var native = window.postMessage ? window.postMessage.bind(window) : null;
+  window.parent = window;
+  window.postMessage = function(m, o, t){
+    if (m && typeof m === 'object' && m.type) { post(m); return; }
+    if (native) return native(m, o, t);
+  };
+  post({type: 'hana-card-size', height: document.documentElement.scrollHeight});
+})();
+''';
+    controller.runJavaScript(js);
+  }
+
+  void _onBridge(JavaScriptMessage msg) {
+    Map data;
+    try {
+      final raw = jsonDecode(msg.message);
+      if (raw is! Map) return;
+      data = raw;
+    } catch (_) {
+      return;
+    }
+    switch (data['type']) {
+      case 'hana-card-size':
+        final h = (data['height'] as num?)?.toDouble() ?? 0;
+        if (h <= 0) return;
+        final next = h.clamp(140.0, 360.0);
+        if ((next - _freeHeight).abs() > 12 && mounted) {
+          setState(() => _freeHeight = next);
+        }
+      case 'hana-card':
+        final text = (data['text'] ?? '').toString().trim();
+        if (text.isNotEmpty) widget.onMessage?.call(text);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SottoSkin.of(context);
+    final t = Tokens.of(context);
+    // FilledButton 会用自己的 textStyle 盖掉 DefaultTextStyle，字体族会丢，
+    // 中文就变成方框；这里把上层正在用的字体族接过来。
+    final family = DefaultTextStyle.of(context).style.fontFamily;
+    final card = widget.card;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
+      decoration: s.surface(s.quote, R.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (card.badge.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: s.pink.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(R.sm),
+                ),
+                child: Text(
+                  card.badge,
+                  style: sansStyle(
+                    t,
+                    size: 11,
+                    color: s.pink,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          Text(
+            card.title,
+            style: s.heading(context).copyWith(fontSize: 15, height: 1.3),
+          ),
+          if (card.note.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(card.note, style: s.detail(context)),
+            ),
+          if (card.isFree) _freeBody(s, t),
+          if (card.hasOptions) _choiceBody(s, t, family),
+          if (card.hint.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                card.hint,
+                style: sansStyle(t, size: 11, color: s.muted, height: 1.45),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _freeBody(SottoSkin s, Tokens t) {
+    final web = _web;
+    if (!_canUseWebView || web == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+          '这张图在手机上打不开，去网页版看吧',
+          style: sansStyle(t, size: 12, color: s.muted),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(R.md),
+        child: SizedBox(
+          height: _freeHeight,
+          child: WebViewWidget(controller: web),
+        ),
+      ),
+    );
+  }
+
+  Widget _choiceBody(SottoSkin s, Tokens t, String? family) {
+    final card = widget.card;
+    final locked = widget.answered;
+    final chosen = _picked >= 0 && _picked < card.options.length
+        ? card.options[_picked]
+        : null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < card.options.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: _option(s, t, i, card.options[i], locked),
+            ),
+          if (!locked && card.allowCustom) _customRow(s, t, family),
+          if (!locked)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: SizedBox(
+                width: double.infinity,
+                height: SottoSkin.target,
+                child: FilledButton(
+                  onPressed: chosen == null
+                      ? null
+                      : () => widget.onPick?.call(card, chosen),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: s.pink,
+                    disabledBackgroundColor: s.pink.withValues(alpha: 0.10),
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: s.muted,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(R.md),
+                    ),
+                    textStyle: sansStyle(
+                      t,
+                      size: 14,
+                      weight: FontWeight.w600,
+                    ).copyWith(fontFamily: family),
+                  ),
+                  child: Text(
+                    card.confirm.isEmpty ? '就这张' : card.confirm,
+                    style: sansStyle(
+                      t,
+                      size: 14,
+                      weight: FontWeight.w600,
+                      color: Colors.white,
+                    ).copyWith(fontFamily: family),
+                  ),
+                ),
+              ),
+            ),
+          if (!locked && card.allowSkip)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: SizedBox(
+                width: double.infinity,
+                height: SottoSkin.target,
+                child: TextButton(
+                  onPressed: () => widget.onMessage?.call(card.skipMessage),
+                  style: TextButton.styleFrom(
+                    foregroundColor: s.muted,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(R.md),
+                    ),
+                    textStyle: sansStyle(
+                      t,
+                      size: 13,
+                    ).copyWith(fontFamily: family),
+                  ),
+                  child: const Text('不回答'),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 「其他回答」：收起时是一行虚线，点开变成输入框 + 提交。
+  /// 选项常常盖不全，缺这条路就只能干看着。
+  Widget _customRow(SottoSkin s, Tokens t, String? family) {
+    final card = widget.card;
+    if (!_customOpen) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: SizedBox(
+          height: SottoSkin.target,
+          child: OutlinedButton(
+            onPressed: () => setState(() => _customOpen = true),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: s.pink,
+              side: BorderSide(color: s.line),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(R.md),
+              ),
+              textStyle: sansStyle(
+                t,
+                size: 13,
+              ).copyWith(fontFamily: family),
+            ),
+            child: const Text('其他回答'),
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _custom,
+              autofocus: true,
+              maxLength: 60,
+              maxLines: 2,
+              minLines: 1,
+              style: sansStyle(t, size: 14).copyWith(fontFamily: family),
+              decoration: InputDecoration(
+                hintText: '自己写一句',
+                hintStyle: sansStyle(
+                  t,
+                  size: 13,
+                  color: s.muted,
+                ).copyWith(fontFamily: family),
+                counterText: '',
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(R.md),
+                  borderSide: BorderSide(color: s.line),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            height: 44,
+            child: FilledButton(
+              onPressed: () {
+                final text = _custom.text.trim();
+                if (text.isEmpty) return;
+                widget.onMessage?.call(card.customMessage(text));
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: s.pink,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(R.md),
+                ),
+                textStyle: sansStyle(
+                  t,
+                  size: 13,
+                  weight: FontWeight.w600,
+                ).copyWith(fontFamily: family),
+              ),
+              child: const Text('提交'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _option(
+    SottoSkin s,
+    Tokens t,
+    int i,
+    HandCardOption option,
+    bool locked,
+  ) {
+    final selected = _picked == i;
+    final dim = locked && !selected;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(R.md),
+        onTap: locked
+            ? null
+            : () => setState(() => _picked = i),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: SottoSkin.target),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? s.pink.withValues(alpha: 0.12) : Colors.transparent,
+            borderRadius: BorderRadius.circular(R.md),
+            border: Border.all(
+              color: selected ? s.pink : s.line,
+              width: selected ? 1.2 : 1,
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      option.label,
+                      style: sansStyle(
+                        t,
+                        size: 14,
+                        color: dim ? s.muted : s.ink,
+                        weight: selected ? FontWeight.w600 : FontWeight.w400,
+                        height: 1.35,
+                      ),
+                    ),
+                    if (option.hint.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          option.hint,
+                          style: sansStyle(
+                            t,
+                            size: 11.5,
+                            color: s.muted,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (selected)
+                Icon(Icons.check_circle_outline, size: 18, color: s.pink),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
