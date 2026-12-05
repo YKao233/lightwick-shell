@@ -1,4 +1,4 @@
-# lightwick_shell —— 小花手帐的 Flutter 壳（v0.22.0，手机端主线）
+# lightwick_shell —— 小花手帐的 Flutter 壳（v0.35.5，手机端主线）
 
 一个**只做导航和容器**的壳：底栏六格是**面板 / 便笺 / 项目 / 收藏 / 报告 / 设置**（和网页版 dock 不同：便笺进底栏、体检上卡片墙），
 「面板」是原生画的插画卡片墙，「便笺」是整份独立网页，其余四格是原来那份 `index.html` 里的视图；点卡片用 WebView 打开原页面。
@@ -6,19 +6,26 @@
 
 包名 `com.lightwick.handbook`，**和 Java 壳 `com.lightwick.desk` 是两个 App**，可以并排装着互不影响。
 
-> 2026-11-25 起这版是**手机端主线**（当前 v0.22.0，versionCode 37），Java 壳 1.30 退成回退存档。⚠️ release 包目前用 Android Debug 签名（`bd0f6ccf…8802`），换机或清掉 `~/.android/debug.keystore` 就没法覆盖升级，正式留档前要配自己的 keystore。
+> 2026-11-25 起这版是**手机端主线**（当前 v0.35.5+95），旧 Java 壳 1.30 退成回退存档。
+> 本仓库是作者本机源码树 `~/OH-WorkSpace/xiaohua/lightwick_shell` 的**公开镜像**（本地那份不是 git，
+> 改动前复制 `.bak-<日期>-<主题>`，再同步到这里）。服务地址、面板口令等机器相关的东西不在仓库里，见下面的构建说明。
+>
+> ⚠️ release 包用的是固定签名的 debug keystore `android/app/lightwick.keystore`（别名 `androiddebugkey`、密码 `android`，已入库），
+> 换机器重建也能覆盖安装；它只用于自用安装包，正式发布前要换成自己的正式证书。
 
 ## 跑起来
 
 ```bash
-source ~/灯芯/日常/tools/flutter-env.sh     # Flutter / JDK / Android SDK 都在这
-cd ~/OH-WorkSpace/xiaohua/lightwick_shell
+git clone https://github.com/YKao233/lightwick-shell.git
+cd lightwick-shell
+source ~/灯芯/日常/tools/flutter-env.sh     # Flutter / JDK / Android SDK 都在这（作者本机的版本）
 flutter run -d emulator-5554                 # 或接上真机
 flutter build apk --release --target-platform android-arm64 \
-  --dart-define=HAND_BASE=https://<主机>:8443/       # 必填，仓库里不含真实地址
+  --dart-define=HAND_BASE=https://<主机>:8443/ \
+  --dart-define=PANEL_KEY=$(tr -d '[:space:]' < ~/灯芯/日常/.harness-token)   # 两个都必填
 ```
 
-`HAND_BASE` 是手帐服务地址，公开仓库里刻意留空；不传的话 App 里所有接口都会失败。
+`HAND_BASE` 是手帐服务地址，公开仓库里刻意留空；不传的话 App 里所有接口都会失败（模拟器访问宿主机用 `http://10.0.2.2:8765/`）。`PANEL_KEY` 是服务端 `.harness-token`，用于面板接口的 Cookie 握手；不传则项目/工程师面板读不到数据。两个都不写进代码。
 
 产物 `build/app/outputs/flutter-apk/app-release.apk`（约 18 MB）。分发给手机上用的那份拷到
 `~/灯芯/日常/web/downloads/小花手帐-flutter-v0.13.apk`（同时覆盖 `downloads/flutter.apk`），走你自己的服务地址 `https://<主机>:8443/downloads/...` 下载。
