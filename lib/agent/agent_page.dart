@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
 
 import 'package:dart_agent_core/dart_agent_core.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -200,6 +201,11 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   /// 选好还没发出去的那张图，和它是什么格式。
   Uint8List? _shot;
   String _shotMime = 'image/jpeg';
+
+  /// 选好还没发出去的文件（docx/pdf/xlsx…）。图走 _shot，别混在一起：
+  /// 图是给模型「看」的，文件是让内核落盘、她再用 read_file 读的。
+  Uint8List? _fileBytes;
+  String _fileName = '';
   final ImagePicker _picker = ImagePicker();
 
   /// 对话列表里那句搜索。
@@ -676,10 +682,13 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     _send();
   }
 
-  /// 加号：拍一张，或者从相册挑一张。
-  Future<void> _attachImage() async {
+  /// 能发给小花的文件类型：文档交给内核落盘，她再用 read_file 读正文。
+  static const _fileExt = ['docx', 'pdf', 'xlsx', 'pptx', 'txt', 'md', 'csv', 'json'];
+
+  /// 加号：拍一张、从相册挑一张，或者发个文件。
+  Future<void> _attach() async {
     if (_busy || _booting) return;
-    final source = await showModalBottomSheet<ImageSource>(
+    final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (sheet) => SafeArea(
@@ -689,19 +698,69 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
             ListTile(
               leading: const Icon(Icons.photo_camera_outlined),
               title: const Text('拍一张'),
-              onTap: () => Navigator.of(sheet).pop(ImageSource.camera),
+              onTap: () => Navigator.of(sheet).pop('camera'),
             ),
             ListTile(
               leading: const Icon(Icons.photo_library_outlined),
               title: const Text('从相册挑'),
-              onTap: () => Navigator.of(sheet).pop(ImageSource.gallery),
+              onTap: () => Navigator.of(sheet).pop('gallery'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.attach_file_rounded),
+              title: const Text('发文件'),
+              subtitle: const Text('Word、PDF、Excel、txt，最大 12MB'),
+              onTap: () => Navigator.of(sheet).pop('file'),
             ),
             const SizedBox(height: 8),
           ],
         ),
       ),
     );
-    if (source == null || !mounted) return;
+    if (choice == null || !mounted) return;
+    if (choice == 'file') {
+      await _pickFile();
+      return;
+    }
+    await _attachImage(
+      choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
+    );
+  }
+
+  /// 从系统文件选择器挑一个文件，内容读成字节先挂住，点发送才带走。
+  Future<void> _pickFile() async {
+    try {
+      final res = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: _fileExt,
+        withData: true,
+        allowMultiple: false,
+      );
+      if (res == null || res.files.isEmpty) return;
+      final picked = res.files.first;
+      final bytes = picked.bytes ??
+          (picked.path == null ? null : await File(picked.path!).readAsBytes());
+      if (bytes == null || bytes.isEmpty) {
+        _toast('文件是空的，没取到内容');
+        return;
+      }
+      if (bytes.length > 12 * 1024 * 1024) {
+        _toast('文件超过 12MB，先截一段或压一下再发');
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _fileBytes = bytes;
+        _fileName = picked.name;
+        _shot = null;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      _toast('文件没取到：$err');
+    }
+  }
+
+  Future<void> _attachImage(ImageSource source) async {
+    if (_busy || _booting) return;
     try {
       // 先压一道：手机上原图动辄 5MB，传过去既慢又容易撞上游的上限。
       final picked = await _picker.pickImage(
@@ -723,6 +782,8 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       setState(() {
         _shot = bytes;
         _shotMime = mime;
+        _fileBytes = null;
+        _fileName = '';
       });
     } catch (err) {
       if (!mounted) return;
@@ -730,22 +791,58 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     }
   }
 
-  void _clearShot() => setState(() => _shot = null);
+  static String _fileMime(String name) {
+    final ext = name.toLowerCase().split('.').last;
+    switch (ext) {
+      case 'pdf':
+        return 'application/pdf';
+      case 'docx':
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      case 'xlsx':
+        return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      case 'pptx':
+        return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+      case 'csv':
+        return 'text/csv';
+      case 'json':
+        return 'application/json';
+      case 'md':
+        return 'text/markdown';
+      default:
+        return 'text/plain';
+    }
+  }
+
+  void _clearShot() => setState(() {
+        _shot = null;
+        _fileBytes = null;
+        _fileName = '';
+      });
 
   Future<void> _send() async {
     if (_busy) return;
     final text = _input.value.text.trim();
     final shot = _shot;
     final mime = _shotMime;
-    if (text.isEmpty && shot == null) return;
-    // 带了图，就不让她把「图」丢掉；话可以不说。
-    final said = text.isEmpty ? '（看这张图）' : text;
+    final bytes = _fileBytes;
+    final fileName = _fileName;
+    if (text.isEmpty && shot == null && bytes == null) return;
+    // 带了图或文件，就不让她把附件丢掉；话可以不说。
+    final said = text.isNotEmpty
+        ? text
+        : shot != null
+        ? '（看这张图）'
+        : '（看这个文件）';
+    // 本地回显把文件名带上：内核那边记的是「[文件] 名字」，两边看起来一致。
+    final shown = bytes == null ? said : '$said\n📎 $fileName';
 
     _input.clear();
     _stop.reset();
     setState(() {
       _shot = null;
-      _bubbles.add(_Bubble(true, said, at: DateTime.now(), image: shot));
+      _fileBytes = null;
+      _fileName = '';
+      _bubbles.add(_Bubble(true, shown, at: DateTime.now(), image: shot));
       _live = _Bubble(false, '', at: DateTime.now());
       _bubbles.add(_live!);
       _busy = true;
@@ -759,7 +856,8 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     });
     _toBottom(force: true);
     _touchSession(
-      title: _pendingTitle ?? titleOf(text.isEmpty ? '一张照片' : text),
+      title: _pendingTitle ??
+          titleOf(text.isNotEmpty ? text : (bytes != null ? '一个文件' : '一张照片')),
     );
     _pendingTitle = null;
 
@@ -776,7 +874,22 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     }
 
     try {
-      await _runCore(said, live, paint, image: shot, mime: mime);
+      await _runCore(
+        said,
+        live,
+        paint,
+        image: shot,
+        mime: mime,
+        files: bytes == null
+            ? null
+            : [
+                {
+                  'name': fileName,
+                  'mime': _fileMime(fileName),
+                  'base64': base64Encode(bytes),
+                },
+              ],
+      );
     } catch (err) {
       if (_stop.stopped) {
         // 她自己按的停，不是断线：留着半截话，别标红。
@@ -861,6 +974,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     void Function({bool force}) paint, {
     Uint8List? image,
     String mime = 'image/jpeg',
+    List<Map<String, String>>? files,
   }) async {
     final core = CoreChat(baseUrl: kBaseUrl, token: kPanelKey);
     _core = core;
@@ -874,6 +988,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         model: _model,
         imageBase64: image == null ? null : base64Encode(image),
         imageMime: mime,
+        files: files,
         onEvent: (event) {
           if (event.done || event.error != null) return;
           if (event.text != null && event.text!.isNotEmpty) {

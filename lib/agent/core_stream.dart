@@ -89,6 +89,7 @@ class CoreChat {
     String? model,
     String? imageBase64,
     String? imageMime,
+    List<Map<String, String>>? files,
     required void Function(CoreEvent event) onEvent,
   }) async {
     final body = <String, dynamic>{
@@ -96,6 +97,8 @@ class CoreChat {
       'text': text,
       if (model != null && model.trim().isNotEmpty) 'model': model.trim(),
       if (imageBase64 != null) 'image': {'mime': imageMime ?? 'image/jpeg', 'base64': imageBase64},
+      // 文件（docx/pdf/xlsx…）：内核落盘到 日常/上传/，再把路径拼给她。
+      if (files != null && files.isNotEmpty) 'files': files,
     };
     final request = http.Request('POST', Uri.parse('$baseUrl/api/core/chat'))
       ..headers.addAll(_headers)

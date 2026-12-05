@@ -179,8 +179,8 @@ void main() {
     await tester.pumpAndSettle();
     final input = find.byType(TextField);
     final send = find.byTooltip('发送');
-    // 加号在 2026-12-03 从「新对话」改成「发张图」；开新对话在标题栏的按钮上。
-    final add = find.byTooltip('发张图');
+    // 加号在 2026-12-03 从「新对话」改成「发张图」；2026-12-05 起也能发文件。
+    final add = find.byTooltip('图片或文件');
     expect(tester.getRect(input).overlaps(tester.getRect(send)), isFalse);
     // 2026-12-02 起输入坞改成卡片式：发送键在输入框下面那一行，靠右。
     expect(

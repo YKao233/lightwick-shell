@@ -769,6 +769,58 @@ extension _SottoView on _AgentPageState {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (_fileBytes != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(2, 8, 2, 2),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: s.pink.withValues(alpha: .10),
+                        borderRadius: BorderRadius.circular(R.sm),
+                      ),
+                      child: Icon(
+                        Icons.description_outlined,
+                        size: 24,
+                        color: s.pink,
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _fileName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: sansStyle(t, size: 13, color: s.ink),
+                          ),
+                          Text(
+                            '会跟她这句话一起发过去，她读得懂正文',
+                            style: sansStyle(t, size: 11.5, color: s.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    InkResponse(
+                      onTap: _clearShot,
+                      radius: 20,
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 16,
+                          color: s.muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (_shot != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(2, 8, 2, 2),
@@ -838,13 +890,13 @@ extension _SottoView on _AgentPageState {
                 ValueListenableBuilder<TextEditingValue>(
                   valueListenable: _input,
                   builder: (_, draft, _) => _dockButton(
-                    message: '发张图',
+                    message: '图片或文件',
                     s: s,
                     icon: Icons.add_rounded,
                     tint: s.muted,
                     onPressed: _busy || _booting || _store == null
                         ? null
-                        : _attachImage,
+                        : _attach,
                   ),
                 ),
                 const Spacer(),

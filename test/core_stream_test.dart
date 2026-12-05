@@ -74,6 +74,37 @@ void main() {
     expect((jsonDecode(sent!) as Map).containsKey('model'), isFalse);
   });
 
+  test('发文件时 files 要原样带上；只发字就不带这个键', () async {
+    String? sent;
+    final chat = CoreChat(
+      baseUrl: 'http://127.0.0.1:1',
+      token: 't',
+      client: MockClient.streaming((request, bodyStream) async {
+        sent = await bodyStream.bytesToString();
+        return http.StreamedResponse(
+          Stream.fromIterable([utf8.encode('data: {"done":true}\n\n')]),
+          200,
+          headers: {'content-type': 'text/event-stream; charset=utf-8'},
+        );
+      }),
+    );
+    await chat.stream(
+      sid: 's',
+      text: '（看这个文件）',
+      files: [
+        {'name': '行程.docx', 'mime': 'application/docx', 'base64': 'AAAA'},
+      ],
+      onEvent: (_) {},
+    );
+    final body = jsonDecode(sent!) as Map;
+    expect(body['files'], isA<List>());
+    expect((body['files'] as List).single['name'], '行程.docx');
+    expect((body['files'] as List).single['base64'], 'AAAA');
+
+    await chat.stream(sid: 's', text: '在吗', onEvent: (_) {});
+    expect((jsonDecode(sent!) as Map).containsKey('files'), isFalse);
+  });
+
   test('正常说完只收 done，不抛', () async {
     final chat = CoreChat(
       baseUrl: 'http://127.0.0.1:1',
