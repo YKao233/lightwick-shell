@@ -143,11 +143,78 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await _tap(tester, find.text('交给小花'));
+    await _tap(tester, find.byTooltip('交给小花'));
     await _tap(tester, find.text('考我'));
     expect(sent, isNull);
     await _tap(tester, find.text('发送给小花'));
     expect(sent, contains('不同批次不能直接套用同一个判据'));
+  });
+
+  testWidgets('assistant entry stays icon-only with a 48dp target', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EngineerWorkbench(
+          client: _Client(),
+          openOriginal: (_, _) {},
+          sendPrompt: (_, _) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('交给小花'), findsNothing);
+    final tip = find.byTooltip('交给小花');
+    expect(tip, findsOneWidget);
+    final button = find.descendant(
+      of: tip,
+      matching: find.byType(FilledButton),
+    );
+    final size = tester.getSize(button);
+    expect(size.width, greaterThanOrEqualTo(48));
+    expect(size.height, greaterThanOrEqualTo(48));
+    expect(find.byIcon(Icons.auto_awesome_outlined), findsOneWidget);
+  });
+
+  testWidgets('narrow screen and large text keep hero readable', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (final scale in const [1.3, 2.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: EngineerWorkbench(
+            client: _Client(),
+            openOriginal: (_, _) {},
+            sendPrompt: (_, _) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'scale $scale');
+      expect(find.byTooltip('交给小花'), findsOneWidget);
+      expect(
+        tester.getSize(find.byType(FilledButton).first).width,
+        greaterThanOrEqualTo(48),
+      );
+      expect(
+        find.byWidgetPredicate((w) {
+          if (w is! Image) return false;
+          final image = w.image;
+          return image is AssetImage &&
+              image.assetName.contains('engineer-hana-hero');
+        }),
+        scale > 1.25 ? findsNothing : findsOneWidget,
+      );
+    }
   });
 
   testWidgets('unavailable feed still opens sections and offers refresh', (

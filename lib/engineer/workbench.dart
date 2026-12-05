@@ -205,38 +205,71 @@ class _EngineerWorkbenchState extends State<EngineerWorkbench> {
                           border: Border.all(color: skin.line),
                           borderRadius: BorderRadius.circular(22),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '记录现场，也记录判断',
-                              style: text.headlineSmall?.copyWith(
-                                color: skin.ink,
-                                fontWeight: FontWeight.w700,
-                                height: 1.35,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              '从一个疑问或一份材料，到有依据的工程判断。',
-                              style: text.bodyMedium?.copyWith(
-                                color: skin.muted,
-                                height: 1.6,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            FilledButton.tonalIcon(
-                              onPressed: _assistant,
-                              icon: const Icon(
-                                Icons.auto_awesome_outlined,
-                                size: 18,
-                              ),
-                              label: const Text('交给小花'),
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(48, 48),
-                              ),
-                            ),
-                          ],
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final showArt =
+                                constraints.maxWidth >= 240 &&
+                                MediaQuery.textScalerOf(context).scale(14) <=
+                                    17.5;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '记录现场，也记录判断',
+                                  style: text.headlineSmall?.copyWith(
+                                    color: skin.ink,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.35,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  '从疑问、材料到有依据的工程判断。',
+                                  style: text.bodyMedium?.copyWith(
+                                    color: skin.muted,
+                                    height: 1.6,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Tooltip(
+                                      message: '交给小花',
+                                      child: Semantics(
+                                        label: '交给小花',
+                                        button: true,
+                                        child: FilledButton.tonal(
+                                          onPressed: _assistant,
+                                          style: FilledButton.styleFrom(
+                                            fixedSize: const Size(48, 48),
+                                            minimumSize: const Size(48, 48),
+                                            padding: EdgeInsets.zero,
+                                            shape: const CircleBorder(),
+                                          ),
+                                          child: const Icon(
+                                            Icons.auto_awesome_outlined,
+                                            size: 22,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    if (showArt)
+                                      IgnorePointer(
+                                        child: ExcludeSemantics(
+                                          child: Image.asset(
+                                            'assets/art/engineer-hana-hero.png',
+                                            height: 84,
+                                            fit: BoxFit.contain,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                       const SizedBox(height: 22),

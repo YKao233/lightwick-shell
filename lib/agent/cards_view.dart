@@ -42,10 +42,24 @@ class HandCardView extends StatefulWidget {
   State<HandCardView> createState() => _HandCardViewState();
 }
 
+/// 卡片在对话里显示多高：收着最多 [collapsedCardHeight]，整张放开就照网页
+/// 报的内容高度给，再长也交给外层对话列表滚——WebView 嵌在列表里抢手势，
+/// 别指望它自己滚。
+const double collapsedCardHeight = 380;
+const double maxCardHeight = 4000;
+
+@visibleForTesting
+double cardShownHeight(double contentH, bool expanded) {
+  if (contentH <= 0) return 220;
+  if (expanded) return contentH.clamp(220.0, maxCardHeight);
+  return contentH.clamp(220.0, collapsedCardHeight);
+}
+
 class _HandCardViewState extends State<HandCardView> {
   int _picked = -1;
   WebViewController? _web;
-  double _freeHeight = 220;
+  double _contentH = 0;
+  bool _expanded = false;
   bool _customOpen = false;
   final TextEditingController _custom = TextEditingController();
 
@@ -76,7 +90,8 @@ class _HandCardViewState extends State<HandCardView> {
     super.didUpdateWidget(old);
     if (old.card.id != widget.card.id && widget.card.isFree) {
       _web = null;
-      _freeHeight = 220;
+      _contentH = 0;
+      _expanded = false;
       if (_canUseWebView) _bootFreeCard();
     }
   }
@@ -146,9 +161,8 @@ class _HandCardViewState extends State<HandCardView> {
       case 'hana-card-size':
         final h = (data['height'] as num?)?.toDouble() ?? 0;
         if (h <= 0) return;
-        final next = h.clamp(140.0, 360.0);
-        if ((next - _freeHeight).abs() > 12 && mounted) {
-          setState(() => _freeHeight = next);
+        if ((h - _contentH).abs() > 12 && mounted) {
+          setState(() => _contentH = h);
         }
       case 'hana-card':
         final text = (data['text'] ?? '').toString().trim();
@@ -228,14 +242,46 @@ class _HandCardViewState extends State<HandCardView> {
         ),
       );
     }
+    final shown = cardShownHeight(_contentH, _expanded);
+    final clipped = _contentH > shown + 8;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(R.md),
-        child: SizedBox(
-          height: _freeHeight,
-          child: WebViewWidget(controller: web),
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(R.md),
+            child: SizedBox(
+              height: shown,
+              child: WebViewWidget(controller: web),
+            ),
+          ),
+          if (clipped || _expanded)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: SizedBox(
+                height: 40,
+                width: double.infinity,
+                child: TextButton(
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    alignment: Alignment.centerLeft,
+                  ),
+                  child: Text(
+                    _expanded ? '收起这张卡片' : '展开整张卡片',
+                    style: sansStyle(
+                      t,
+                      size: 12,
+                      color: s.pink,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
