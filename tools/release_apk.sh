@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 出正式包：arm64 单 ABI + 注入面板口令，并发布到网页 downloads。
+# 出正式包：arm64 单 ABI + 注入服务地址与面板口令，并发布到网页 downloads。
 #
 # 为什么必须走这个脚本：kPanelKey 是编译期 String.fromEnvironment('PANEL_KEY')，
 # 漏掉 --dart-define 时包能装、页面能开，但小助手发消息会 401「口令不对」，
@@ -12,6 +12,8 @@
 #   3. 构建完用 aapt2 回读包里真实的 versionName/versionCode，和 pubspec 对不上
 #      就失败（防 Gradle 缓存拿旧清单）；
 #   4. libapp.so 里必须搜得到口令；发布后再回读一次版本。
+#   5. HAND_BASE 必须注入并回读——0.36.2 漏过一次，装到手机上所有接口都报
+#      "No host specified in URI api/reports"。
 # --check 只跑 1、2 两步，不构建、不发布，用来先看会不会被拦。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -31,6 +33,17 @@ TOKEN_FILE="$HOME/灯芯/日常/.harness-token"
 [ -f "$TOKEN_FILE" ] || fail "口令文件不存在：$TOKEN_FILE（先跑一次面板初始化，或从备份恢复）"
 TOKEN=$(tr -d '[:space:]' < "$TOKEN_FILE")
 [ -n "$TOKEN" ] || fail "$TOKEN_FILE 是空的"
+
+# 服务地址：环境变量优先，否则读机器本地的 .hand-base（不进仓库）
+BASE_FILE="$HOME/灯芯/日常/.hand-base"
+BASE="${HAND_BASE:-}"
+if [ -z "$BASE" ] && [ -f "$BASE_FILE" ]; then
+  BASE=$(tr -d '[:space:]' < "$BASE_FILE")
+fi
+[ -n "$BASE" ] || fail "缺少手帐服务地址：export HAND_BASE=https://主机:8443/ 或写 $BASE_FILE"
+[[ "$BASE" == */ ]] || BASE="$BASE/"
+BASE_HOST=$(printf '%s' "$BASE" | sed -E 's#^[a-z]+://##; s#[:/].*$##')
+[ -n "$BASE_HOST" ] || fail "HAND_BASE 不像一个网址：$BASE"
 
 VERSION=$(awk '/^version:/{print $2}' pubspec.yaml)   # 例如 0.14.2+16
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]] \
@@ -82,6 +95,7 @@ if [ "$CHECK_ONLY" = 1 ]; then
 fi
 
 flutter build apk --release --target-platform android-arm64 \
+  --dart-define=HAND_BASE="$BASE" \
   --dart-define=PANEL_KEY="$TOKEN"
 
 APK=build/app/outputs/flutter-apk/app-release.apk
@@ -104,6 +118,11 @@ read -r BUILT_CODE BUILT_NAME <<< "$BUILT_META"
 HIT=$(unzip -p "$APK" lib/arm64-v8a/libapp.so | strings -a | grep -Fc "$TOKEN")
 [ "${HIT:-0}" -gt 0 ] \
   || fail "口令没编进 libapp.so，别发这个包"
+
+# 地址同样要回读：0.36.2 只验了口令，漏了地址，装上去所有接口都连不上
+BASE_HIT=$(unzip -p "$APK" lib/arm64-v8a/libapp.so | strings -a | grep -Fc "$BASE_HOST" || true)
+[ "${BASE_HIT:-0}" -gt 0 ] \
+  || fail "服务地址（$BASE_HOST）没编进 libapp.so，别发这个包"
 
 OUT="$DOWNLOADS/小花手帐-flutter-v$NAME.apk"
 cp "$APK" "$OUT"

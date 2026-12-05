@@ -161,6 +161,11 @@ class HandApi {
   HandApi([http.Client? client]) : _client = client ?? http.Client();
 
   Future<HandData> fetch() async {
+    if (kBaseUrl.isEmpty) {
+      throw const HandApiError(
+        '这个包没配手帐服务地址（打包时漏了 HAND_BASE），重装带地址的新包',
+      );
+    }
     final uri = Uri.parse('${kBaseUrl}api/reports');
     final headers = <String, String>{'Cache-Control': 'no-cache'};
     if (kPanelKey.isNotEmpty) headers['Cookie'] = 'harness_panel=$kPanelKey';
