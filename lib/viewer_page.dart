@@ -22,12 +22,16 @@ class ViewerPage extends StatefulWidget {
   /// 底栏点了哪一格。壳里打开的全屏卡片页要能直接切回对应页签。
   final void Function(int)? onPick;
 
+  /// 底栏最后一格（小助手）。小助手叠在这一页上面打开，回来还停在原页。
+  final VoidCallback? onAssistant;
+
   const ViewerPage({
     super.key,
     required this.title,
     required this.url,
     this.current,
     this.onPick,
+    this.onAssistant,
   });
 
   @override
@@ -225,6 +229,7 @@ class _ViewerPageState extends State<ViewerPage> {
                     skin: HomeSkin.of(context),
                     current: widget.current,
                     onPick: _pickTab,
+                    onAssistant: widget.onAssistant,
                   ),
             child: Column(
               children: [

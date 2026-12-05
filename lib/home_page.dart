@@ -26,7 +26,8 @@ import 'vault_page.dart';
 import 'viewer_page.dart';
 import 'web_kit.dart';
 
-/// Native five-tab shell. Only the panel tab uses Hana Soft Bento.
+/// Native five-tab shell, plus the assistant entry on the dock.
+/// Only the panel tab uses Hana Soft Bento.
 class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
@@ -254,7 +255,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) =>
-            ViewerPage(title: title, url: url, current: _tab, onPick: _go),
+            ViewerPage(
+              title: title,
+              url: url,
+              current: _tab,
+              onPick: _go,
+              onAssistant: _assistant,
+            ),
       ),
     );
   }
@@ -412,7 +419,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onOpen: _openCard,
         onMenu: _menu,
         onSearch: _search,
-        onAssistant: _assistant,
       ),
     ),
   };
@@ -452,6 +458,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 skin: dockSkin,
                 current: _tab,
                 onPick: _go,
+                onAssistant: _assistant,
                 hana: true,
                 liquidGlass: true,
                 glassReady: widget.glassReady,

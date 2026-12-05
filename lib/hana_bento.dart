@@ -18,7 +18,6 @@ class HanaBento extends StatelessWidget {
     required this.onOpen,
     required this.onMenu,
     required this.onSearch,
-    required this.onAssistant,
     this.projects,
     this.stock,
     this.engineer,
@@ -35,7 +34,7 @@ class HanaBento extends StatelessWidget {
   final String? error;
   final Future<void> Function() onRefresh;
   final ValueChanged<PanelCard> onOpen;
-  final VoidCallback onMenu, onSearch, onAssistant;
+  final VoidCallback onMenu, onSearch;
   final HanaProjects? projects;
   final HanaStock? stock;
   final HanaEngineer? engineer;
@@ -61,11 +60,7 @@ class HanaBento extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 680),
           child: Column(
             children: [
-              _HanaHeader(
-                onMenu: onMenu,
-                onSearch: onSearch,
-                onAssistant: onAssistant,
-              ),
+              _HanaHeader(onMenu: onMenu, onSearch: onSearch),
               Expanded(
                 child: RefreshIndicator(
                   color: skin.chrome.purpleInk,
@@ -192,12 +187,8 @@ TextStyle _type(
 );
 
 class _HanaHeader extends StatelessWidget {
-  const _HanaHeader({
-    required this.onMenu,
-    required this.onSearch,
-    required this.onAssistant,
-  });
-  final VoidCallback onMenu, onSearch, onAssistant;
+  const _HanaHeader({required this.onMenu, required this.onSearch});
+  final VoidCallback onMenu, onSearch;
 
   @override
   Widget build(BuildContext context) {
@@ -242,12 +233,6 @@ class _HanaHeader extends StatelessWidget {
             tooltip: '搜索手帐',
             icon: const Icon(Icons.search_rounded),
             onPressed: onSearch,
-          ),
-          // This is the native assistant action, not an unread-notification badge.
-          IconButton(
-            tooltip: '小助手',
-            icon: const Icon(Icons.auto_awesome_outlined),
-            onPressed: onAssistant,
           ),
         ],
       ),

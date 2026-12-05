@@ -7,13 +7,17 @@ import 'theme.dart';
 
 /// 底栏上的一个入口：图标 + 文字。
 ///
-/// 顺序就是壳的页签顺序（面板 / 便笺 / 收藏 / 工具 / 设置）。
+/// 前五格是壳的页签（面板 / 便笺 / 收藏 / 工具 / 设置）；最后那格是动作，
+/// 点一下直接打开小助手，不换页签，所以永远不亮胶囊。
 /// 首页和全屏页（从卡片墙点开的那种）共用这一份，两处画出来一定一样。
 class DockEntry {
   final String label;
   final IconData icon;
 
-  const DockEntry(this.label, this.icon);
+  /// 动作格：点它是马上做一件事，不是切页签。
+  final bool action;
+
+  const DockEntry(this.label, this.icon, {this.action = false});
 }
 
 const List<DockEntry> kDockEntries = <DockEntry>[
@@ -22,6 +26,7 @@ const List<DockEntry> kDockEntries = <DockEntry>[
   DockEntry('收藏', Icons.bookmark_border_rounded),
   DockEntry('工具', Icons.handyman_outlined),
   DockEntry('设置', Icons.tune_rounded),
+  DockEntry('小助手', Icons.auto_awesome_outlined, action: true),
 ];
 
 /// 底栏：浮在纸上的一颗玻璃药丸。
@@ -40,6 +45,10 @@ class AppDock extends StatelessWidget {
   final int? current;
 
   final ValueChanged<int> onPick;
+
+  /// 点底栏最后一格（小助手）。null 时那一格只是一块不响应的摆设。
+  final VoidCallback? onAssistant;
+
   final bool hana;
   final bool liquidGlass;
   final bool glassReady;
@@ -49,6 +58,7 @@ class AppDock extends StatelessWidget {
     required this.skin,
     required this.current,
     required this.onPick,
+    this.onAssistant,
     this.hana = false,
     this.liquidGlass = false,
     this.glassReady = true,
@@ -60,6 +70,7 @@ class AppDock extends StatelessWidget {
     Icons.favorite_border_rounded,
     Icons.handyman_outlined,
     Icons.settings_outlined,
+    Icons.auto_awesome_rounded,
   ];
 
   static const _panelBottomGap = 8.0;
@@ -69,6 +80,15 @@ class AppDock extends StatelessWidget {
 
   static double _hanaTileHeight(BuildContext context) =>
       35 + MediaQuery.textScalerOf(context).scale(11) * 1.2;
+
+  /// 底栏只有一处决定「点下去干什么」：页签交给 onPick，动作格直接触发。
+  void _tap(int i) {
+    if (kDockEntries[i].action) {
+      onAssistant?.call();
+      return;
+    }
+    onPick(i);
+  }
 
   /// Space added after the last card; the viewport itself still draws behind us.
   static double floatingClearance(BuildContext context) =>
@@ -98,7 +118,7 @@ class AppDock extends StatelessWidget {
                   ),
                   child: InkWell(
                     borderRadius: tileRadius,
-                    onTap: () => onPick(i),
+                    onTap: () => _tap(i),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -304,7 +324,7 @@ class AppDock extends StatelessWidget {
                           ? (box.maxWidth - 6).clamp(40.0, 64.0).toDouble()
                           : 40.0;
                       return InkWell(
-                        onTap: () => onPick(i),
+                        onTap: () => _tap(i),
                         borderRadius: BorderRadius.circular(999),
                         child: SizedBox(
                           height: 44,
@@ -314,9 +334,11 @@ class AppDock extends StatelessWidget {
                               curve: Curves.easeOutCubic,
                               width: width,
                               height: 44,
+                              // 非选中态只留 4 的边：六格时一格只有 40 宽，
+                              // 「小助手」三个字要放得下。
                               padding: active
                                   ? EdgeInsets.zero
-                                  : const EdgeInsets.symmetric(horizontal: 8),
+                                  : const EdgeInsets.symmetric(horizontal: 4),
                               decoration: BoxDecoration(
                                 color: active
                                     ? skin.purpleSoft.withValues(
@@ -334,17 +356,20 @@ class AppDock extends StatelessWidget {
                                     color: active ? activeInk : idle,
                                   ),
                                   const SizedBox(height: 2),
-                                  Text(
-                                    kDockEntries[i].label,
-                                    maxLines: 1,
-                                    style: sansStyle(
-                                      t,
-                                      size: 10.5,
-                                      weight: active
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                      color: active ? activeInk : idle,
-                                      height: 1.15,
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      kDockEntries[i].label,
+                                      maxLines: 1,
+                                      style: sansStyle(
+                                        t,
+                                        size: 10.5,
+                                        weight: active
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                        color: active ? activeInk : idle,
+                                        height: 1.15,
+                                      ),
                                     ),
                                   ),
                                 ],

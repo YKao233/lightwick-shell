@@ -146,7 +146,7 @@ void main() {
     });
   }
 
-  testWidgets('手机首页顺序、配色、两列、真实摘要、额外面板与五个本地底栏入口', (tester) async {
+  testWidgets('手机首页顺序、配色、两列、真实摘要、额外面板与本地底栏入口', (tester) async {
     _surface(tester, const Size(390, 844));
     final facets = _Facets();
     addTearDown(facets.close);
@@ -164,7 +164,8 @@ void main() {
         findsOneWidget,
       );
     }
-    expect(find.byTooltip('小助手'), findsOneWidget);
+    // 小助手搬到了底栏，面板头部那颗星标不再有。
+    expect(find.byTooltip('小助手'), findsNothing);
     expect(
       tester.widget<Material>(_tile('项目面板')).color,
       const Color(0xFFEFE8F7),
@@ -287,6 +288,8 @@ void main() {
     final bounds = tester.getRect(dock);
     var dockElement = tester.element(dock);
     for (var index = 0; index < kDockEntries.length; index++) {
+      // 最后一格是小助手：动作格，不切页签，下面单独测。
+      if (kDockEntries[index].action) continue;
       final label = find.descendant(
         of: dock,
         matching: find.text(kDockEntries[index].label),
@@ -327,6 +330,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('底栏小助手是动作格：按下去开小助手，不挪页签', (tester) async {
+    _surface(tester, const Size(390, 844));
+    final picked = <int>[];
+    var assistant = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: Scaffold(
+          backgroundColor: HanaSkin.lightChrome.desk,
+          bottomNavigationBar: AppDock(
+            skin: HanaSkin.lightChrome,
+            current: 0,
+            onPick: picked.add,
+            onAssistant: () => assistant++,
+            hana: true,
+            liquidGlass: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final dock = find.byType(AppDock);
+    final entry = kDockEntries.singleWhere((entry) => entry.action);
+    await tester.tap(
+      find.descendant(of: dock, matching: find.text(entry.label)),
+    );
+    await tester.pumpAndSettle();
+    expect(assistant, 1);
+    expect(picked, isEmpty);
+    expect(tester.widget<AppDock>(dock).current, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('较窄屏与大字深色模式不裁内容，并保留正确的股票主面板路径', (tester) async {
     _surface(tester, const Size(320, 700));
     final controller = ScrollController();
@@ -350,7 +386,6 @@ void main() {
             onOpen: (card) => opened = card,
             onMenu: () {},
             onSearch: () {},
-            onAssistant: () {},
             projects: (active: 2, pending: 88, working: 99),
             engineer: (reports: 14, cases: 24, learning: 34),
           ),
