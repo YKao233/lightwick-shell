@@ -12,3 +12,7 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# 例外：这个壳故意把固定签名的 debug keystore 钉进仓库（别名 androiddebugkey、
+# 密码 android），换机器重建也能覆盖安装；它只用于自用安装包，不是正式发布密钥。
+!/app/lightwick.keystore

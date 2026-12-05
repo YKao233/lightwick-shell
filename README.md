@@ -14,11 +14,14 @@
 source ~/灯芯/日常/tools/flutter-env.sh     # Flutter / JDK / Android SDK 都在这
 cd ~/OH-WorkSpace/xiaohua/lightwick_shell
 flutter run -d emulator-5554                 # 或接上真机
-flutter build apk --release --target-platform android-arm64
+flutter build apk --release --target-platform android-arm64 \
+  --dart-define=HAND_BASE=https://<主机>:8443/       # 必填，仓库里不含真实地址
 ```
 
+`HAND_BASE` 是手帐服务地址，公开仓库里刻意留空；不传的话 App 里所有接口都会失败。
+
 产物 `build/app/outputs/flutter-apk/app-release.apk`（约 18 MB）。分发给手机上用的那份拷到
-`~/灯芯/日常/web/downloads/小花手帐-flutter-v0.13.apk`（同时覆盖 `downloads/flutter.apk`），走 `https://yao-brn-gxxx.tail7577a5.ts.net:8443/downloads/...` 下载。
+`~/灯芯/日常/web/downloads/小花手帐-flutter-v0.13.apk`（同时覆盖 `downloads/flutter.apk`），走你自己的服务地址 `https://<主机>:8443/downloads/...` 下载。
 
 **`--target-platform android-arm64` 不能省。** 不带它会把 arm64 / armv7 / x86_64 三个 ABI 都塞进去，包从 18 MB 变成 51 MB。
 

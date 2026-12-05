@@ -4,12 +4,11 @@ import 'package:http/http.dart' as http;
 
 /// 手帐服务地址（和安卓壳里的 HOME 是同一个）。
 /// 名字解析不了的时候说明手机没连上家里的网络 / Tailscale。
-/// 默认走 Tailscale 那条线；本机调试可以覆盖：
+/// 公开仓库里不写具体地址，构建时必须自己指定（末尾带 /）：
+///   flutter build apk --dart-define=HAND_BASE=https://你的主机:8443/
+/// 本机调试可以指到模拟器访问宿主机的地址：
 ///   flutter build apk --dart-define=HAND_BASE=http://10.0.2.2:8765/
-const String kBaseUrl = String.fromEnvironment(
-  'HAND_BASE',
-  defaultValue: 'https://yao-brn-gxxx.tail7577a5.ts.net:8443/',
-);
+const String kBaseUrl = String.fromEnvironment('HAND_BASE');
 
 /// 手帐面板口令（就是电脑上的 .harness-token）。
 /// 服务器把「项目面板 / 工程师档案」这类接口放在一道 Cookie 后面，

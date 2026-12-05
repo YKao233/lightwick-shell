@@ -44,7 +44,7 @@ if [ "${1:-}" != "--no-copy" ]; then
   DEST="$DEST_DIR/xiaohua-$NAME.apk"
   cp "$APK" "$DEST"
   echo "==> 已发布：$DEST"
-  echo "    手机 https://yao-brn-gxxx.tail7577a5.ts.net:8443/downloads/xiaohua-$NAME.apk"
+  echo "    手机 https://<你的主机>:8443/downloads/xiaohua-$NAME.apk"
   echo "    电脑 http://127.0.0.1:8765/downloads/xiaohua-$NAME.apk"
 else
   echo "==> 产物：$HERE/$APK"
