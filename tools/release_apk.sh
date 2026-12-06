@@ -66,7 +66,9 @@ apk_meta() {
 check_version() {
   local new_name=$1 new_code=$2
   local latest old_meta old_code old_name
-  latest=$(ls -1 "$DOWNLOADS"/小花手帐-flutter-v*.apk 2>/dev/null | sort -V | tail -1 || true)
+  # 现役命名是 xiaohua-<版本>.apk（build.sh 的产物名）；小花手帐-flutter-v* 是 0.36 时代的老名字
+  latest=$(ls -1 "$DOWNLOADS"/xiaohua-*.apk 2>/dev/null | sort -V | tail -1 || true)
+  [ -n "$latest" ] || latest=$(ls -1 "$DOWNLOADS"/小花手帐-flutter-v*.apk 2>/dev/null | sort -V | tail -1 || true)
   if [ -z "$latest" ]; then
     echo "没有已发布包，跳过版本比较"
     return 0
@@ -124,7 +126,7 @@ BASE_HIT=$(unzip -p "$APK" lib/arm64-v8a/libapp.so | strings -a | grep -Fc "$BAS
 [ "${BASE_HIT:-0}" -gt 0 ] \
   || fail "服务地址（$BASE_HOST）没编进 libapp.so，别发这个包"
 
-OUT="$DOWNLOADS/小花手帐-flutter-v$NAME.apk"
+OUT="$DOWNLOADS/xiaohua-$NAME.apk"
 cp "$APK" "$OUT"
 cp "$APK" "$DOWNLOADS/flutter.apk"
 chmod 644 "$OUT" "$DOWNLOADS/flutter.apk"
