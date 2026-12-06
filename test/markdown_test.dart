@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lightwick_shell/agent/hand_markdown.dart';
 import 'package:lightwick_shell/theme.dart';
@@ -79,5 +80,75 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('写到一半', findRichText: true), findsWidgets);
+  });
+
+  testWidgets('代码块标了语言、有复制键，表格按列分开而不是拼成一格', (tester) async {
+    const base = TextStyle(fontSize: 15, height: 1.6);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HandMarkdown(
+            text: _text,
+            base: base,
+            serif: base,
+            accent: Colors.purple,
+            muted: Colors.grey,
+            codeBg: const Color(0xFFF4F4F4),
+            rule: const Color(0xFFE5E5E5),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('dart'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    final table = tester.widget<Table>(find.byType(Table));
+    // 两列表格：每一行都是两个单元格，表头没有被塞进第一列。
+    expect(table.children.first.children.length, 2);
+    expect(
+      find.textContaining('项目状态', findRichText: true),
+      findsNothing,
+    );
+  });
+
+  testWidgets('行内和独立 LaTeX 都能出公式，且半截公式不崩', (tester) async {
+    const base = TextStyle(fontSize: 15);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HandMarkdown(
+            text: '质能关系 \$E = mc^2\$，\n\n\$\$\\sum_{i=1}^{n} w_i x_i\$\$',
+            base: base,
+            serif: base,
+            accent: Colors.purple,
+            muted: Colors.grey,
+            codeBg: Colors.black12,
+            rule: Colors.black12,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Math), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HandMarkdown(
+            text: '只写了一半：\$E = ',
+            base: base,
+            serif: base,
+            accent: Colors.purple,
+            muted: Colors.grey,
+            codeBg: Colors.black12,
+            rule: Colors.black12,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('只写了一半', findRichText: true), findsWidgets);
   });
 }

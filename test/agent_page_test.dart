@@ -13,27 +13,17 @@ import 'package:lightwick_shell/agent/memory_sheet.dart';
 import 'package:lightwick_shell/agent/sessions.dart';
 import 'package:lightwick_shell/theme.dart';
 
-void expectGlass(WidgetTester tester, String title, SottoSkin skin) {
+/// Conduit 的弹层是实心白卡，不再整张糊玻璃：只查面板本身。
+void expectSheet(WidgetTester tester, String title) {
   final surface = find.ancestor(
     of: find.text(title),
-    matching: find.byType(SottoGlass),
+    matching: find.byType(ConduitPanel),
   );
   expect(surface, findsOneWidget);
-  expect(tester.widget<SottoGlass>(surface).radius, SottoSkin.panel);
   expect(
     find.descendant(of: surface, matching: find.byType(BackdropFilter)),
-    findsOneWidget,
+    findsNothing,
   );
-  final coating = find.descendant(
-    of: surface,
-    matching: find.byWidgetPredicate(
-      (widget) =>
-          widget is Ink &&
-          widget.decoration is BoxDecoration &&
-          (widget.decoration! as BoxDecoration).color == skin.chrome,
-    ),
-  );
-  expect(coating, findsOneWidget);
 }
 
 class _MemoryFixture extends MemoryClient {
@@ -108,29 +98,38 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('小助手'), findsOneWidget);
+    expect(find.byKey(const Key('model-pill')), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
-    // 默认模型显示在标题旁边（2026-11-30 起默认 gpt-6.2-sol）。
-    expect(find.text('6.2-sol'), findsOneWidget);
 
-    // 打开模型选择器看一眼。测试环境拉不到 /api/agent/models，
-    // 清单里只有兜底那一个，点了不会改档，也不会写 model.txt。
-    await tester.tap(find.text('6.2-sol'));
+    // 模型不再挤在页头第二行（Conduit 的胶囊只写标题），点标题开选择器。
+    // 测试环境拉不到 /api/agent/models，清单里只有兜底那一个，
+    // 点了不会改档，也不会写 model.txt。
+    await tester.tap(find.byKey(const Key('model-pill')));
     await tester.pumpAndSettle();
-    expectGlass(tester, '用哪个模型', SottoSkin.light);
+    expectSheet(tester, '用哪个模型');
+    final picker = find.ancestor(
+      of: find.text('用哪个模型'),
+      matching: find.byType(ConduitPanel),
+    );
     expect(
-      tester.widget<SottoOption>(find.byType(SottoOption)).selected,
+      tester.widget<ConduitOption>(find.byType(ConduitOption)).selected,
       isTrue,
     );
-    expect(find.text('gpt-6.2-sol'), findsOneWidget);
-    await tester.tap(find.text('gpt-6.2-sol'));
+    expect(
+      find.descendant(of: picker, matching: find.text('gpt-6.2-sol')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.descendant(of: picker, matching: find.text('gpt-6.2-sol')),
+    );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.text('6.2-sol'), findsOneWidget);
+    expect(find.text('用哪个模型'), findsNothing);
 
-    // 页头右侧的对话列表（这个页面早就没有「清空」按钮了，
-    // 原测试里的那两行是旧界面留下的）。
-    await tester.tap(find.byTooltip('对话列表'));
+    // 对话列表收进了页头右边那颗「更多」。
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('对话列表'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     // 现在是左侧抽屉，不再是中间的玻璃弹层。
@@ -142,7 +141,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(Drawer),
-        matching: find.byType(SottoOption),
+        matching: find.byType(ConduitOption),
       ),
       findsWidgets,
     );
@@ -157,10 +156,6 @@ void main() {
       MaterialApp(theme: buildTheme(Brightness.dark), home: const AgentPage()),
     );
     await tester.pumpAndSettle();
-    expect(
-      find.image(const AssetImage('assets/art/agent-sotto-dark.webp')),
-      findsOneWidget,
-    );
     expect(find.byType(TextField), findsOneWidget);
     expect(
       tester.getRect(find.byTooltip('发送')).bottom,
@@ -168,26 +163,34 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     // 小屏深色且键盘占位时，浮层仍整体在键盘上方。
-    await tester.tap(find.text('6.2-sol'));
+    await tester.tap(find.byKey(const Key('model-pill')));
     await tester.pumpAndSettle();
-    expectGlass(tester, '用哪个模型', SottoSkin.dark);
+    expectSheet(tester, '用哪个模型');
+    final darkPicker = find.ancestor(
+      of: find.text('用哪个模型'),
+      matching: find.byType(ConduitPanel),
+    );
+    final darkOption = find.descendant(
+      of: darkPicker,
+      matching: find.text('gpt-6.2-sol'),
+    );
     expect(
-      tester.getBottomLeft(find.text('gpt-6.2-sol')).dy,
+      tester.getBottomLeft(darkOption).dy,
       lessThan(667 - 280),
     );
-    await tester.tap(find.text('gpt-6.2-sol'));
+    await tester.tap(darkOption);
     await tester.pumpAndSettle();
     final input = find.byType(TextField);
     final send = find.byTooltip('发送');
     // 加号在 2026-12-03 从「新对话」改成「发张图」；2026-12-05 起也能发文件。
     final add = find.byTooltip('图片或文件');
-    expect(tester.getRect(input).overlaps(tester.getRect(send)), isFalse);
-    // 2026-12-02 起输入坞改成卡片式：发送键在输入框下面那一行，靠右。
-    expect(
-      tester.getRect(send).top,
-      greaterThanOrEqualTo(tester.getRect(input).bottom - 6),
-    );
-    expect(tester.getRect(send).right, greaterThan(390 / 2));
+    final inputRect = tester.getRect(input);
+    final sendRect = tester.getRect(send);
+    expect(inputRect.overlaps(sendRect), isFalse);
+    // Conduit 起输入坞收成一行：发送键贴在输入框右侧，同一行。
+    expect(sendRect.left, greaterThanOrEqualTo(inputRect.right - 2));
+    expect((sendRect.center.dy - inputRect.center.dy).abs(), lessThan(18));
+    expect(sendRect.right, greaterThan(390 / 2));
     InkWell control(Finder tooltip) => tester.widget<InkWell>(
       find.descendant(of: tooltip, matching: find.byType(InkWell)).first,
     );
@@ -203,6 +206,19 @@ void main() {
     expect(
       tester.widget<TextField>(input).textInputAction,
       TextInputAction.newline,
+    );
+
+    // 长自然换行草稿最多占三行，继续输入在框内滚动，按钮仍高于键盘。
+    final longDraft = List.filled(90, '小').join();
+    await tester.enterText(input, longDraft);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(input).maxLines, 3);
+    expect(tester.widget<TextField>(input).controller!.text, longDraft);
+    expect(tester.getRect(input).height, lessThan(100));
+    expect(tester.getRect(input).bottom, lessThanOrEqualTo(667 - 280));
+    expect(
+      tester.getRect(find.byTooltip('发送')).bottom,
+      lessThanOrEqualTo(667 - 280),
     );
     expect(tester.takeException(), isNull);
   }, timeout: const Timeout(Duration(seconds: 60)));
@@ -228,18 +244,18 @@ void main() {
         ),
       );
       final skin = brightness == Brightness.dark
-          ? SottoSkin.dark
-          : SottoSkin.light;
+          ? ConduitSkin.dark
+          : ConduitSkin.light;
       await tester.tap(find.text('打开记忆'));
       await tester.pumpAndSettle();
-      expectGlass(tester, '记着的事', skin);
+      expectSheet(tester, '记着的事');
       await tester.tap(find.byTooltip('改过几次'));
       await tester.pumpAndSettle();
-      expectGlass(tester, '这条是怎么变的', skin);
+      expectSheet(tester, '这条是怎么变的');
       expect(find.text('周末不写作业'), findsOneWidget);
       await tester.tap(find.text('知道了'));
       await tester.pumpAndSettle();
-      expectGlass(tester, '记着的事', skin);
+      expectSheet(tester, '记着的事');
       expect(tester.takeException(), isNull);
     });
   }
@@ -311,26 +327,27 @@ void main() {
     expect(reply.hitTestable(), findsOneWidget);
     tester.view.viewInsets = const FakeViewPadding();
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('对话列表'));
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('对话列表'));
     await tester.pumpAndSettle();
     await tester.longPress(
       find.descendant(
-        of: find.byType(SottoOption),
+        of: find.byType(ConduitOption),
         matching: find.text('测试对话'),
       ),
     );
     await tester.pumpAndSettle();
-    expectGlass(tester, '删掉这个对话？', SottoSkin.light);
+    expectSheet(tester, '删掉这个对话？');
     await tester.tap(find.text('算了'));
     await tester.pumpAndSettle();
     // 长按删是会先把抽屉收起来的，重新拉开确认那条还在。
-    await tester.tap(find.byTooltip('对话列表'));
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('对话列表'));
     await tester.pumpAndSettle();
     expect(
-      find.descendant(
-        of: find.byType(Drawer),
-        matching: find.text('测试对话'),
-      ),
+      find.descendant(of: find.byType(Drawer), matching: find.text('测试对话')),
       findsOneWidget,
     );
     Navigator.of(tester.element(find.byType(Drawer))).pop();
@@ -387,7 +404,7 @@ void main() {
     });
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('6.2-sol'));
+    await tester.tap(find.byKey(const Key('model-pill')));
     await tester.pumpAndSettle();
     // 按厂商分组：组头一行，纯聊天那条不出现。
     expect(find.text('赛奈云'), findsOneWidget);
@@ -395,24 +412,31 @@ void main() {
 
     await tester.tap(find.text('gpt-6.1-terra'));
     await tester.pumpAndSettle();
-    expect(find.text('6.1-terra'), findsOneWidget);
+    expect(find.text('用哪个模型'), findsNothing);
 
     // 记进了这串对话：索引里当前会话的 model 换成了新的。
     final index = jsonDecode(
       File('$box/agent/sessions.json').readAsStringSync(),
     ) as Map<String, dynamic>;
     final current = index['current'] as String;
-    final row = (index['list'] as List)
-        .cast<Map<String, dynamic>>()
-        .firstWhere((r) => r['id'] == current);
+    final row = (index['list'] as List).cast<Map<String, dynamic>>().firstWhere(
+      (r) => r['id'] == current,
+    );
     expect(row['model'], 'work/gpt-6.1-terra');
 
     // 新对话沿用选过的那只（记在手机里，重启也还在）。
-    await tester.tap(find.byTooltip('对话列表'));
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('对话列表'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, '新对话'));
     await tester.pumpAndSettle();
-    expect(find.text('6.1-terra'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('model-pill')));
+    await tester.pumpAndSettle();
+    final selected = tester
+        .widgetList<ConduitOption>(find.byType(ConduitOption))
+        .firstWhere((row) => row.selected);
+    expect(selected.label, 'gpt-6.1-terra');
     expect(tester.takeException(), isNull);
   });
 
@@ -450,7 +474,10 @@ void main() {
     final chat = find.byWidgetPredicate(
       (w) => w is ListView && w.controller != null,
     );
-    expect(find.descendant(of: chat, matching: find.text('在吗')), findsOneWidget);
+    expect(
+      find.descendant(of: chat, matching: find.text('在吗')),
+      findsOneWidget,
+    );
     expect(tester.widget<TextField>(input).controller!.text, isEmpty);
 
     // 测试环境没有内核（HttpOverrides 一律回 400），这句会落成一条
@@ -468,7 +495,10 @@ void main() {
       find.descendant(of: chat, matching: find.textContaining('再发一次')),
       findsOneWidget,
     );
-    expect(find.descendant(of: chat, matching: find.text('在吗')), findsOneWidget);
+    expect(
+      find.descendant(of: chat, matching: find.text('在吗')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   }, timeout: const Timeout(Duration(seconds: 60)));
 }

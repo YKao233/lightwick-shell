@@ -13,6 +13,9 @@ class ProcessStep {
 }
 
 /// 过程默认折起来：一行「看过几步」，点开才一小条一小条地看。
+///
+/// 样子照 Kelivo 的「深度思考」面板：一块很浅的底、圆角、标题行带图标和
+/// 箭头，展开后每一步前面有对应的小图标，最后一步跑着时换成转圈。
 class HandProcessFold extends StatefulWidget {
   const HandProcessFold({
     super.key,
@@ -20,22 +23,57 @@ class HandProcessFold extends StatefulWidget {
     required this.busy,
     required this.skin,
     required this.tokens,
+    this.defaultOpen = false,
   });
 
   final List<ProcessStep> steps;
   final bool busy;
-  final SottoSkin skin;
+  final ConduitSkin skin;
   final Tokens tokens;
+
+  /// 用户把「过程」快捷开关打开时，历史消息里的过程也默认摊开。
+  final bool defaultOpen;
 
   @override
   State<HandProcessFold> createState() => _HandProcessFoldState();
 }
 
 class _HandProcessFoldState extends State<HandProcessFold> {
-  /// null = 跟着忙不忙走；用户点过之后就按用户的。
+  /// null = 跟着忙不忙 / 全局开关走；用户点过之后就按用户的。
   bool? _open;
 
-  bool get _expanded => _open ?? widget.busy;
+  bool get _expanded => _open ?? (widget.busy || widget.defaultOpen);
+
+  IconData _iconFor(ProcessStep step) {
+    if (step.bad) return Icons.error_outline_rounded;
+    final label = step.label;
+    if (label.contains('搜网') || label.contains('搜网上')) {
+      return Icons.language_rounded;
+    }
+    if (label.contains('搜')) return Icons.search_rounded;
+    if (label.contains('股票') ||
+        label.contains('持仓') ||
+        label.contains('查')) {
+      return Icons.query_stats_rounded;
+    }
+    if (label.contains('便笺') ||
+        label.contains('笔记') ||
+        label.contains('记')) {
+      return Icons.sticky_note_2_outlined;
+    }
+    if (label.contains('网页') || label.contains('网址')) {
+      return Icons.link_rounded;
+    }
+    if (label.contains('报告')) return Icons.description_outlined;
+    if (label.contains('文件') || label.contains('看')) {
+      return Icons.folder_open_rounded;
+    }
+    if (label.contains('待办')) return Icons.checklist_rounded;
+    if (label.contains('脚本') || label.contains('终端')) {
+      return Icons.terminal_rounded;
+    }
+    return Icons.bolt_rounded;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -45,96 +83,122 @@ class _HandProcessFoldState extends State<HandProcessFold> {
     final summary = widget.busy
         ? (n == 0 ? '在看…' : widget.steps.last.label)
         : (n == 1 ? widget.steps.first.label : '看过 $n 步');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => setState(() => _open = !_expanded),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 26),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedRotation(
-                  turns: _expanded ? 0.25 : 0,
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOut,
-                  child: Icon(
-                    Icons.chevron_right_rounded,
-                    size: 15,
+    return Container(
+      decoration: BoxDecoration(
+        color: s.quote.withValues(alpha: .55),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: s.line.withValues(alpha: .75)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _open = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 14,
                     color: s.muted,
                   ),
-                ),
-                const SizedBox(width: 3),
-                Flexible(
-                  child: Text(
-                    summary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: sansStyle(t, size: SottoSkin.smallSize, color: s.muted),
-                  ),
-                ),
-                if (widget.busy) ...[
                   const SizedBox(width: 7),
-                  SizedBox.square(
-                    dimension: 10,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.4,
-                      color: s.heart,
+                  Expanded(
+                    child: Text(
+                      summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: sansStyle(
+                        t,
+                        size: ConduitSkin.smallSize,
+                        weight: FontWeight.w500,
+                        color: s.ink.withValues(alpha: .72),
+                      ),
+                    ),
+                  ),
+                  if (widget.busy) ...[
+                    const SizedBox(width: 6),
+                    SizedBox.square(
+                      dimension: 10,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.4,
+                        color: s.heart,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 3),
+                  AnimatedRotation(
+                    turns: _expanded ? 0.25 : 0,
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOut,
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 15,
+                      color: s.muted,
                     ),
                   ),
                 ],
-              ],
+              ),
             ),
           ),
-        ),
-        if (_expanded)
-          Padding(
-            padding: const EdgeInsets.only(top: 5, left: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final step in widget.steps)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (step.done)
-                          Icon(
-                            step.bad ? Icons.error_outline : Icons.check,
-                            size: 12,
-                            color: s.pink,
-                          )
-                        else
-                          SizedBox.square(
-                            dimension: 12,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 1.4,
-                              color: s.heart,
+          if (_expanded)
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 7, 10, 9),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: s.line.withValues(alpha: .7)),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final step in widget.steps)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (step.done)
+                            Icon(
+                              _iconFor(step),
+                              size: 13,
+                              color: step.bad ? s.heart : s.muted,
+                            )
+                          else
+                            Padding(
+                              padding: const EdgeInsets.only(top: 0.5),
+                              child: SizedBox.square(
+                                dimension: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.4,
+                                  color: s.heart,
+                                ),
+                              ),
+                            ),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              step.label,
+                              style: sansStyle(
+                                t,
+                                size: ConduitSkin.smallSize,
+                                color: s.muted,
+                                height: 1.35,
+                              ),
                             ),
                           ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            step.label,
-                            style: sansStyle(
-                              t,
-                              size: SottoSkin.smallSize,
-                              color: s.muted,
-                            ),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

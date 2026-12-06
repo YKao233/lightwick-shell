@@ -22,11 +22,23 @@ Future<ByteData> _bytes(String path) async =>
     ByteData.view(Uint8List.fromList(await File(path).readAsBytes()).buffer);
 
 Future<void> _loadFonts() async {
+  kSans = 'Roboto';
   final shot = FontLoader('Shot')..addFont(_bytes(_cjk));
+  final roboto = FontLoader('Roboto')..addFont(_bytes(_cjk));
   // 小助手的标题/药丸走衬线（kSerif），测试里得按家名注册，不然中文是方块。
   final serif = FontLoader('Noto Serif CJK SC')..addFont(_bytes(_serif));
+  // 正文 sansStyle 现在点名 'Noto Sans CJK SC'，不注册族名就是方块。
+  final sans = FontLoader('Noto Sans CJK SC')..addFont(_bytes(_cjk));
+  final sans2 = FontLoader('Noto Sans SC')..addFont(_bytes(_cjk));
   final icons = FontLoader('MaterialIcons')..addFont(_bytes(_icons));
-  await Future.wait([shot.load(), serif.load(), icons.load()]);
+  await Future.wait([
+    shot.load(),
+    roboto.load(),
+    serif.load(),
+    sans.load(),
+    sans2.load(),
+    icons.load(),
+  ]);
 }
 
 AgentModel _m(String id, String label, String provider, {bool ready = true, String note = '', bool tools = true}) =>
@@ -83,7 +95,7 @@ Future<void> _shot(
     await Future<void>.delayed(const Duration(milliseconds: 1200));
   });
   await tester.pumpAndSettle();
-  await tester.tap(find.text('6.2-sol'));
+  await tester.tap(find.byKey(const Key('model-pill')));
   await tester.pumpAndSettle();
 
   final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(key));

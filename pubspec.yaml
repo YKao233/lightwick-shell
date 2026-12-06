@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 0.36.4+100
+version: 0.38.1+113
 
 environment:
   sdk: ^3.14.0
@@ -48,6 +48,8 @@ dependencies:
   path_provider: ^2.1.6
   # 只用来把模型写的 markdown 解析成节点，渲染全部自己画（不引 UI 包）。
   markdown: ^7.3.1
+  # LaTeX（`$...$`、`$$...$$`）排版：Kelivo 同款思路，纯 Dart 画，无 WebView。
+  flutter_math_fork: ^0.7.4
   # 工程师面板的静态原件解析为原生控件，不执行网页脚本。
   html: ^0.15.7
 
@@ -75,6 +77,16 @@ flutter:
 
   assets:
     - assets/art/
+
+  # 对话正文的宋体（Hanako agent 用 --font-serif，安卓上系统没有这族
+  # 衬线，所以自己带一份 GB2312 子集；生僻字回落到系统无衬线）。
+  fonts:
+    - family: Noto Serif CJK SC
+      fonts:
+        - asset: assets/fonts/NotoSerifSC-Regular.otf
+          weight: 400
+        - asset: assets/fonts/NotoSerifSC-SemiBold.otf
+          weight: 600
 
   # To add assets to your application, add an assets section, like this:
   # assets:

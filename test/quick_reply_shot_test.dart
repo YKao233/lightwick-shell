@@ -22,10 +22,21 @@ Future<ByteData> _bytes(String path) async =>
     ByteData.view(Uint8List.fromList(await File(path).readAsBytes()).buffer);
 
 Future<void> _loadFonts() async {
+  kSans = 'Roboto';
   final shot = FontLoader('Shot')..addFont(_bytes(_cjk));
+  final roboto = FontLoader('Roboto')..addFont(_bytes(_cjk));
   final serif = FontLoader('Noto Serif CJK SC')..addFont(_bytes(_serif));
+  final sans = FontLoader('Noto Sans CJK SC')..addFont(_bytes(_cjk));
+  final sans2 = FontLoader('Noto Sans SC')..addFont(_bytes(_cjk));
   final icons = FontLoader('MaterialIcons')..addFont(_bytes(_icons));
-  await Future.wait([shot.load(), serif.load(), icons.load()]);
+  await Future.wait([
+    shot.load(),
+    roboto.load(),
+    serif.load(),
+    icons.load(),
+    sans.load(),
+    sans2.load(),
+  ]);
 }
 
 final _ask = HandCard.fromJson({
@@ -67,7 +78,7 @@ void main() {
           body: SafeArea(
             child: Builder(
               builder: (context) {
-                final skin = SottoSkin.of(context);
+                final skin = ConduitSkin.of(context);
                 final t = Tokens.of(context);
                 return Container(
                   color: skin.canvas,
@@ -78,7 +89,7 @@ void main() {
                         '这两件都不急，你挑一个先做的，剩下的我等你说。',
                         style: sansStyle(
                           t,
-                          size: SottoSkin.bodySize,
+                          size: ConduitSkin.bodySize,
                           color: skin.ink,
                           height: 1.6,
                         ),

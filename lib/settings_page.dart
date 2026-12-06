@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'hand_config.dart';
 import 'theme.dart';
 import 'note_ink.dart';
 import 'theme_controller.dart';
@@ -208,6 +209,136 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// 换机：输电脑地址 + 电脑面板生成的 6 位配对码 → 换设备 token 存本地。
+  /// 口令是后端发的，服务端只存 sha256；丢了在面板设置里撤销重配就行。
+  Future<void> _openPairSheet() async {
+    final baseCtrl = TextEditingController(
+      text: HandConfig.base.isNotEmpty ? HandConfig.base : kBaseUrl,
+    );
+    final codeCtrl = TextEditingController();
+    final n = NoteInk.of(Theme.of(context).brightness == Brightness.dark);
+    var busy = false;
+    String? error;
+
+    final done = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: n.paper,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          Future<void> submit() async {
+            if (busy) return;
+            setSheet(() {
+              busy = true;
+              error = null;
+            });
+            try {
+              final res = await claimPair(
+                base: baseCtrl.text,
+                code: codeCtrl.text,
+                name: '小花的手机',
+              );
+              final token = '${res['token'] ?? ''}';
+              if ((res['ok'] ?? false) != true || token.isEmpty) {
+                setSheet(() {
+                  busy = false;
+                  error = '${res['detail'] ?? '配对没成，再要一个码试试'}';
+                });
+                return;
+              }
+              final device = res['device'];
+              await HandConfig.save(
+                baseIn: baseCtrl.text,
+                tokenIn: token,
+                nameIn: device is Map ? '${device['name'] ?? ''}' : '',
+              );
+              if (!ctx.mounted) return;
+              Navigator.of(ctx).pop(true);
+            } catch (e) {
+              setSheet(() {
+                busy = false;
+                error = _short(e);
+              });
+            }
+          }
+
+          return Padding(
+            padding: EdgeInsets.only(
+              left: 18,
+              right: 18,
+              top: 16,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('连一台电脑',
+                    style: _sans(n, size: 15, weight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                Text('电脑面板里打开「设置 → 连接 → 配对」，拿到 6 位码；十分钟内有效，用一次就作废。',
+                    style: _sans(n, size: 11.5, color: n.muted, height: 1.5)),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: baseCtrl,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  style: _sans(n, size: 13),
+                  decoration: InputDecoration(
+                    labelText: '电脑地址',
+                    hintText: 'http://192.168.1.10:8765/',
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: codeCtrl,
+                  autocorrect: false,
+                  textCapitalization: TextCapitalization.characters,
+                  style: _sans(n, size: 15, letterSpacing: 3),
+                  onSubmitted: (_) => submit(),
+                  decoration: InputDecoration(
+                    labelText: '配对码',
+                    hintText: '6 位，如 K7M2QX',
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(error!,
+                      style: _sans(n, size: 11.5, color: n.accent, height: 1.4)),
+                ],
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: busy ? null : submit,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Text(busy ? '正在连…' : '连上这台电脑',
+                          style: _sans(n, size: 13.5, weight: FontWeight.w600)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+
+    if (!mounted) return;
+    if (done == true) {
+      setState(() {});
+      _toast('连上了，接下来用它');
+    }
+  }
+
   void _toast(String text) {
     if (!mounted) return;
     final m = ScaffoldMessenger.maybeOf(context);
@@ -344,6 +475,17 @@ class _SettingsPageState extends State<SettingsPage> {
                       },
                     ),
                   ],
+                ),
+                _rowDivider(n),
+                _SettingRow(
+                  n: n,
+                  icon: Icons.swap_horiz_rounded,
+                  title: '换一台电脑',
+                  subtitle: HandConfig.paired
+                      ? '已配对${HandConfig.name.isEmpty ? '' : '：${HandConfig.name}'}'
+                      : '用电脑上的配对码把手机连过去',
+                  action: '配对',
+                  onTap: _openPairSheet,
                 ),
               ],
             ),

@@ -12,7 +12,7 @@ Future<void> showMemorySheet(
   BuildContext context, {
   required MemoryClient client,
 }) {
-  return showSottoSheet<void>(
+  return showConduitSheet<void>(
     context,
     builder: (_) => _MemorySheet(client: client),
   );
@@ -113,9 +113,9 @@ class _MemorySheetState extends State<_MemorySheet> {
           .showSnackBar(const SnackBar(content: Text('这条没改过，还是原来的说法')));
       return;
     }
-    final skin = SottoSkin.of(context);
+    final skin = ConduitSkin.of(context);
     final t = Tokens.of(context);
-    await showSottoDialog<void>(
+    await showConduitDialog<void>(
       context,
       title: '这条是怎么变的',
       content: (ctx) => Column(
@@ -181,7 +181,7 @@ class _MemorySheetState extends State<_MemorySheet> {
 
   @override
   Widget build(BuildContext context) {
-    final skin = SottoSkin.of(context);
+    final skin = ConduitSkin.of(context);
     final t = Tokens.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -384,7 +384,9 @@ class _MemorySheetState extends State<_MemorySheet> {
     );
   }
 
-  Widget _row(MemoryFact f, SottoSkin skin, Tokens t, {required bool dropped}) {
+  Widget _row(MemoryFact f, ConduitSkin skin, Tokens t, {required bool dropped}) {
+    // 后端换成 Hermes 之后，记忆只读；只读行不显示钉住 / 历史 / 删除按钮。
+    final readOnly = f.source.startsWith('hermes');
     final busy = _busy == f.id;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 10, 0, 10),
@@ -424,7 +426,7 @@ class _MemorySheetState extends State<_MemorySheet> {
               ],
             ),
           ),
-          if (!dropped)
+          if (!dropped && !readOnly)
             IconButton(
               onPressed: busy ? null : () => _togglePin(f),
               icon: Icon(
@@ -434,22 +436,23 @@ class _MemorySheetState extends State<_MemorySheet> {
               ),
               tooltip: f.pinned ? '取消钉住' : '钉住（一直记着）',
               constraints: const BoxConstraints(
-                minWidth: SottoSkin.target,
-                minHeight: SottoSkin.target,
+                minWidth: ConduitSkin.target,
+                minHeight: ConduitSkin.target,
               ),
               visualDensity: VisualDensity.standard,
             ),
-          if (!dropped)
+          if (!dropped && !readOnly)
             IconButton(
               onPressed: busy ? null : () => _openHistory(f),
               icon: Icon(Icons.history, size: 18, color: skin.muted),
               tooltip: '改过几次',
               constraints: const BoxConstraints(
-                minWidth: SottoSkin.target,
-                minHeight: SottoSkin.target,
+                minWidth: ConduitSkin.target,
+                minHeight: ConduitSkin.target,
               ),
               visualDensity: VisualDensity.standard,
             ),
+          if (!readOnly)
           IconButton(
             onPressed: busy ? null : () => dropped ? _restore(f) : _forget(f),
             icon: busy
@@ -468,8 +471,8 @@ class _MemorySheetState extends State<_MemorySheet> {
                   ),
             tooltip: dropped ? '放回来' : '删掉这条',
             constraints: const BoxConstraints(
-              minWidth: SottoSkin.target,
-              minHeight: SottoSkin.target,
+              minWidth: ConduitSkin.target,
+              minHeight: ConduitSkin.target,
             ),
             visualDensity: VisualDensity.standard,
           ),

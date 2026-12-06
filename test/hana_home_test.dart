@@ -314,6 +314,9 @@ void main() {
         dockElement = tester.element(dock);
       }
       if (index == 3) {
+        // 工具页多了「换一台电脑」卡，600 高的测试面上同步行要滚一下才露出来。
+        await tester.scrollUntilVisible(find.text('稍后刷新'), 200);
+        await tester.pumpAndSettle();
         expect(
           tester.getBottomRight(find.text('稍后刷新')).dy,
           lessThan(bounds.top),
@@ -322,7 +325,14 @@ void main() {
     }
     final list = find.byType(ListView);
     expect(tester.getBottomRight(list).dy, greaterThan(bounds.top));
-    await tester.drag(list, const Offset(0, -500));
+    // 设置页随版本变长，写死 -500 的拖拽不一定到底：滚到「同步列表」出现为止。
+    await tester.scrollUntilVisible(
+      find.text('同步列表'),
+      300,
+      scrollable: find
+          .descendant(of: list, matching: find.byType(Scrollable))
+          .first,
+    );
     await tester.pumpAndSettle();
     final tail = find.text('同步列表');
     expect(tester.getBottomRight(tail).dy, lessThan(bounds.top));

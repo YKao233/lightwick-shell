@@ -2,20 +2,31 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'hand_config.dart';
+
 /// 手帐服务地址（和安卓壳里的 HOME 是同一个）。
 /// 名字解析不了的时候说明手机没连上家里的网络 / Tailscale。
 /// 公开仓库里不写具体地址，构建时必须自己指定（末尾带 /）：
 ///   flutter build apk --dart-define=HAND_BASE=https://你的主机:8443/
 /// 本机调试可以指到模拟器访问宿主机的地址：
 ///   flutter build apk --dart-define=HAND_BASE=http://10.0.2.2:8765/
-const String kBaseUrl = String.fromEnvironment('HAND_BASE');
+const String _kBuiltinBase = String.fromEnvironment('HAND_BASE');
+
+/// 运行时优先用配对来的地址（见 hand_config.dart）；没配对过就退回编译期那份。
+/// 保留 const 兜底还有个副作用是好的：build.sh 会回读 libapp.so 确认地址编进去了。
+String get kBaseUrl =>
+    HandConfig.base.isNotEmpty ? HandConfig.base : _kBuiltinBase;
 
 /// 手帐面板口令（就是电脑上的 .harness-token）。
 /// 服务器把「项目面板 / 工程师档案」这类接口放在一道 Cookie 后面，
 /// 平时是在浏览器里打开 /panel?key=… 输一次、这台设备就记住了；
 /// 但 WebView 壳里没人会去输这串东西，所以构建时把口令注进来，壳启动就写进 Cookie。
 /// 构建：flutter build apk --dart-define=PANEL_KEY=$(cat ~/灯芯/日常/.harness-token)
-const String kPanelKey = String.fromEnvironment('PANEL_KEY');
+const String _kBuiltinPanelKey = String.fromEnvironment('PANEL_KEY');
+
+/// 配过对就用后端发的设备 token（服务端存 sha256，可撤销），否则用编译期口令。
+String get kPanelKey =>
+    HandConfig.token.isNotEmpty ? HandConfig.token : _kBuiltinPanelKey;
 
 /// 打开同站网页前的「握手」地址。
 ///
@@ -518,4 +529,30 @@ class VaultDoc {
   final String link;
 
   const VaultDoc({required this.html, required this.title, required this.link});
+}
+
+/// 用一次性配对码换设备 token（服务端 /api/pair/claim）。
+/// 地址和口令都在 body 里，所以连没配对的 App 也能调——这是换机的唯一入口。
+Future<Map<String, dynamic>> claimPair({
+  required String base,
+  required String code,
+  String name = '',
+}) async {
+  final normalized = HandConfig.normalizeBase(base);
+  if (normalized.isEmpty) {
+    throw StateError('先填电脑地址');
+  }
+  final uri = Uri.parse('${normalized}api/pair/claim');
+  final resp = await http
+      .post(
+        uri,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'code': code.trim(), 'name': name.trim()}),
+      )
+      .timeout(const Duration(seconds: 15));
+  final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+  if (decoded is! Map) {
+    throw StateError('对面回的不是 JSON（HTTP ${resp.statusCode}）');
+  }
+  return Map<String, dynamic>.from(decoded);
 }

@@ -23,10 +23,21 @@ Future<ByteData> _bytes(String path) async =>
     ByteData.view(Uint8List.fromList(await File(path).readAsBytes()).buffer);
 
 Future<void> _loadFonts() async {
+  kSans = 'Roboto';
   final shot = FontLoader('Shot')..addFont(_bytes(_cjk));
+  final roboto = FontLoader('Roboto')..addFont(_bytes(_cjk));
   final serif = FontLoader('Noto Serif CJK SC')..addFont(_bytes(_serif));
+  final sans = FontLoader('Noto Sans CJK SC')..addFont(_bytes(_cjk));
+  final sans2 = FontLoader('Noto Sans SC')..addFont(_bytes(_cjk));
   final icons = FontLoader('MaterialIcons')..addFont(_bytes(_icons));
-  await Future.wait([shot.load(), serif.load(), icons.load()]);
+  await Future.wait([
+    shot.load(),
+    roboto.load(),
+    serif.load(),
+    icons.load(),
+    sans.load(),
+    sans2.load(),
+  ]);
 }
 
 final _choice = HandCard.fromJson({
@@ -77,7 +88,7 @@ Future<void> _shot(
         body: SafeArea(
           child: Builder(
             builder: (context) {
-              final skin = SottoSkin.of(context);
+              final skin = ConduitSkin.of(context);
               final t = Tokens.of(context);
               return Container(
                 color: skin.canvas,
@@ -88,7 +99,7 @@ Future<void> _shot(
                       '我把三种方向写成卡片了，你点一个我就往下写。',
                       style: sansStyle(
                         t,
-                        size: SottoSkin.bodySize,
+                        size: ConduitSkin.bodySize,
                         color: skin.ink,
                         height: 1.6,
                       ),
@@ -104,7 +115,7 @@ Future<void> _shot(
                       '这周的进度我画成卡了。',
                       style: sansStyle(
                         t,
-                        size: SottoSkin.bodySize,
+                        size: ConduitSkin.bodySize,
                         color: skin.ink,
                         height: 1.6,
                       ),

@@ -197,14 +197,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   load: () => _hanaApi.stockSnapshot(),
                   loadThs: () => _hanaApi.stockSnapshot(refreshThs: true),
                   service: stockService,
-                  openTools: () => navigator.push(
-                    MaterialPageRoute(
-                      builder: (_) => ViewerPage(
-                        title: item.title,
-                        url: HandApi.urlFor(item.path),
-                      ),
-                    ),
-                  ),
                 ),
               ),
             )
@@ -254,14 +246,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     HapticFeedback.selectionClick();
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            ViewerPage(
-              title: title,
-              url: url,
-              current: _tab,
-              onPick: _go,
-              onAssistant: _assistant,
-            ),
+        builder: (_) => ViewerPage(
+          title: title,
+          url: url,
+          current: _tab,
+          onPick: _go,
+          onAssistant: _assistant,
+        ),
       ),
     );
   }

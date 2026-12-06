@@ -45,6 +45,19 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets('换一台电脑是入口，点开才显示步骤', (tester) async {
+    await _pump(tester, data: _data(const []));
+    expect(find.text('换一台电脑'), findsOneWidget);
+    expect(find.textContaining('8765/pair'), findsNothing);
+    await tester.tap(find.text('换一台电脑'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('8765/pair'), findsOneWidget);
+    expect(find.text('电脑地址'), findsOneWidget);
+    expect(find.text('6 位配对码'), findsOneWidget);
+    expect(find.text('连上它'), findsOneWidget);
+  });
+
+
   testWidgets('只数真实报告：收藏夹/小说/摄影笔记不计入', (tester) async {
     final now = DateTime(2026, 12, 1, 9, 9);
     await _pump(
@@ -166,3 +179,4 @@ void main() {
     expect(find.text('1 个分组 · 1 份'), findsOneWidget);
   });
 }
+

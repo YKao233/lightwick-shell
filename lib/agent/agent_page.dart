@@ -1,8 +1,8 @@
 import 'dart:async';
+import 'chat_segments.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:ui' show ImageFilter;
 
 import 'package:dart_agent_core/dart_agent_core.dart';
 import 'package:file_picker/file_picker.dart';
@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../api.dart';
+import '../share_bridge.dart';
 import '../theme.dart';
 import 'agent_material.dart';
 import 'ask_preview.dart';
@@ -18,6 +19,7 @@ import 'cards.dart';
 import 'cards_view.dart';
 import 'core_stream.dart';
 import 'stop_hook.dart';
+import 'stream_reveal.dart';
 import 'history_fit.dart';
 import 'inbox_client.dart';
 import 'memory_client.dart';
@@ -27,8 +29,9 @@ import 'profiles.dart';
 import 'sessions.dart';
 import 'hand_markdown.dart';
 import 'hand_process_fold.dart';
+import 'loading_dots.dart';
 
-part 'agent_sotto_view.dart';
+part 'agent_conduit_view.dart';
 
 /// 手帐里的「小助手」。
 ///
@@ -152,7 +155,42 @@ class _Bubble {
   /// 顺序重画——她发完这句、小花递张卡、再说两句，次序不能乱。
   final List<HandCard> cards = [];
 
+  /// 这一轮里要她点头的事。留在气泡上而不是弹层里：她切出去再回来，
+  /// 或者实时流断了在后台轮询，都还能在聊天里补上这张卡。
+  final List<AskPrompt> asks = [];
+
   _Bubble(this.me, this.text, {this.at, this.image});
+}
+
+/// 聊天里的一张「等你点头」卡。status: pending / allowed / denied / expired。
+class AskPrompt {
+  AskPrompt({
+    required this.id,
+    required this.tool,
+    required this.label,
+    required this.preview,
+    this.status = 'pending',
+  });
+
+  final String id;
+  final String tool;
+  final String label;
+  final String preview;
+  String status;
+
+  bool get pending => status == 'pending';
+
+  static AskPrompt? fromJson(Map<String, dynamic> raw) {
+    final id = raw['id'];
+    if (id is! String || id.isEmpty) return null;
+    return AskPrompt(
+      id: id,
+      tool: (raw['tool'] as String?) ?? '',
+      label: (raw['label'] as String?) ?? '',
+      preview: (raw['preview'] as String?) ?? '',
+      status: (raw['status'] as String?) ?? 'pending',
+    );
+  }
 }
 
 /// 手机上能写文件的地方（由 MainActivity 那边告诉我们）。
@@ -192,6 +230,13 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   bool _booting = true;
   bool _busy = false;
 
+  /// 输入框上方的「深度思考」开关：打开后过程面板默认摊开（只是显示偏好）。
+  bool _showProcess = false;
+
+  void _toggleShowProcess() {
+    setState(() => _showProcess = !_showProcess);
+  }
+
   /// 这一跑还能不能继续：她说停就停，插话也走这条路。
   final StopSignal _stop = StopSignal();
 
@@ -218,6 +263,56 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   String? _bootError;
   _Bubble? _live;
 
+  /// 平滑出字：`_revealing` 这条气泡的正文只画前 `_revealShown` 个字。
+  Timer? _revealClock;
+  _Bubble? _revealing;
+  int _revealShown = 0;
+  final _smooth = SmoothReveal();
+
+  int _shownFor(_Bubble b) => identical(b, _revealing)
+      ? (_revealShown < b.text.length ? _revealShown : b.text.length)
+      : b.text.length;
+
+  void _startReveal(_Bubble b) {
+    _revealClock?.cancel();
+    _revealClock = null;
+    _revealing = b;
+    _revealShown = 0;
+    _revealClock = Timer.periodic(
+      const Duration(milliseconds: 50),
+      (_) => _tickReveal(),
+    );
+  }
+
+  void _tickReveal() {
+    final b = _revealing;
+    if (!mounted || b == null) {
+      _stopReveal();
+      return;
+    }
+    final target = b.text.length;
+    if (_revealShown >= target) {
+      // 字都放完了：还在跑就等下一块，跑完了收工。
+      if (!_busy) _stopReveal();
+      return;
+    }
+    _revealShown += _smooth.nextPick(target - _revealShown);
+    if (_revealShown >= target && !_busy) {
+      _stopReveal();
+      return;
+    }
+    setState(() {});
+    _toBottom();
+  }
+
+  void _stopReveal() {
+    if (_revealClock == null && _revealing == null) return;
+    _revealClock?.cancel();
+    _revealClock = null;
+    _revealing = null;
+    if (mounted) setState(() {});
+  }
+
   /// 内核收件箱：前台才轮询，取到一条先挂横幅，她点开才变气泡、标已读。
   InboxClient? _inbox;
   InboxNudge? _nudge;
@@ -231,6 +326,15 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   );
 
   CoreChat? _core;
+
+  /// 她退出去 / App 被杀时，内核会把那一轮跑完。回到页面先问一句：
+  /// 还在跑就接着看它（每 1.2 秒拉一次全文），跑完了就把断掉的尾巴补上。
+  Timer? _runPoll;
+  CoreChat? _runWatch;
+  bool _watching = false;
+
+  /// 已经弹过（或正在弹）的确认，避免轮询每拍重复弹。
+  static const _backgroundStep = '还在后台跑';
 
   ChatSession? get _session {
     for (final s in _sessions) {
@@ -270,12 +374,16 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _inboxTimer?.cancel();
+    _revealClock?.cancel();
     if (widget.inbox == null) _inbox?.close();
     // 离开这串对话时让服务端收个尾（补最终摘要、编今天）。不 await：
     // 页面已经在拆了，发出去就行，失败也不影响。
     unawaited(
       MemoryClient(baseUrl: kBaseUrl, token: kPanelKey).sessionEnd(_sessionId),
     );
+    // 后台那一轮留给内核跑完：这里只停止看，不发按停。
+    _runPoll?.cancel();
+    _runWatch?.close();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -369,6 +477,8 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     _foreground = foreground;
     if (foreground) {
       _startInboxPolling();
+      // 退出去那会儿内核可能已经跑完（或还在跑）：回来补看一次。
+      unawaited(_resumeRun());
     } else {
       _inboxTimer?.cancel();
       _inboxTimer = null;
@@ -427,8 +537,15 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     return pool.isEmpty ? kDefaultAgentModel : pool.first.id;
   }
 
-  /// 把一个会话的内容装进页面：带工具的档翻 agent 状态，纯聊天的档翻消息表。
+  /// 把一个会话装进页面：先读本地那份，再问内核有没有没跑完的一轮。
   Future<void> _loadSession(String id) async {
+    _stopWatching();
+    await _loadSessionLocal(id);
+    unawaited(_watchRun(id));
+  }
+
+  /// 把一个会话的内容装进页面：带工具的档翻 agent 状态，纯聊天的档翻消息表。
+  Future<void> _loadSessionLocal(String id) async {
     final storage = _storage;
     final store = _store;
     if (storage == null || store == null) return;
@@ -602,9 +719,9 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     if (notification.depth != 0) return false;
     if (notification is ScrollUpdateNotification &&
         notification.dragDetails != null) {
-      _followLatest = notification.metrics.extentAfter <= SottoSkin.followSlop;
+      _followLatest = notification.metrics.extentAfter <= ConduitSkin.followSlop;
     } else if (notification is ScrollEndNotification &&
-        notification.metrics.extentAfter <= SottoSkin.followSlop) {
+        notification.metrics.extentAfter <= ConduitSkin.followSlop) {
       _followLatest = true;
     }
     return false;
@@ -854,7 +971,10 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         ];
       }
     });
+    _startReveal(_live!);
     _toBottom(force: true);
+    // 先把她问的那句落盘：这轮要是跑到一半 App 被杀，回来还能对上号。
+    unawaited(_persist(bump: false));
     _touchSession(
       title: _pendingTitle ??
           titleOf(text.isNotEmpty ? text : (bytes != null ? '一个文件' : '一张照片')),
@@ -897,7 +1017,10 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       } else {
         live.failed = true;
         debugPrint('agent error: $err');
-        final msg = humanError(err);
+        // 上一轮还在内核里跑（或路抖了一下）：说清楚，别让她以为白问。
+        final msg = err is CoreError && err.status == 409
+            ? '上一轮还在后台跑（你退出去时它没停），等它说完再发。'
+            : humanError(err);
         live.text = live.text.isEmpty ? msg : '${live.text}\n\n（后面断了）$msg';
       }
     } finally {
@@ -945,6 +1068,8 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     if (!_busy || _stop.stopped) return;
     _stop.stop();
     _core?.close();
+    // 看的是内核里那一轮（SSE 早断了）：得让它自己收。
+    if (_watching) unawaited(_stopWatchingRun());
     if (mounted) setState(() {});
   }
 
@@ -962,6 +1087,269 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     _steer = text;
     _input.clear();
     _stopRun();
+  }
+
+  // ── 退出去之后：内核还在跑的那一轮 ─────────────────────────────
+
+  /// 把一个会话装进页面之后的第二件事：问内核这一轮还在不在跑。
+  Future<void> _watchRun(String id) async {
+    if (_busy || _booting || id != _sessionId) return;
+    final client = CoreChat(baseUrl: kBaseUrl, token: kPanelKey);
+    _runWatch = client;
+    try {
+      final run = await client.runStatus(id);
+      if (!mounted || id != _sessionId || _busy) return;
+      if (run == null) return;
+      if (run.running) {
+        _startWatching(id, run);
+      } else {
+        _settleRun(run);
+      }
+    } catch (_) {
+      // 内核没起来 / 路不通：不打扰，照旧看本地那份。
+    } finally {
+      if (!_watching && identical(_runWatch, client)) {
+        _runWatch = null;
+        client.close();
+      }
+    }
+  }
+
+  /// 从后台回来：上一轮也许还在跑、也许刚跑完，补看一次。
+  Future<void> _resumeRun() async {
+    if (_busy || _booting || _watching) return;
+    final id = _sessionId;
+    if (id.isEmpty || _store == null) return;
+    await _watchRun(id);
+  }
+
+  /// 内核还在跑：把它当成直播接上（她走掉那会儿 SSE 已经断了）。
+  void _startWatching(String id, CoreRun run) {
+    if (!mounted || id != _sessionId) return;
+    final tail = _tailFor(run);
+    if (tail == null && run.asked.trim().isNotEmpty) {
+      _bubbles.add(_Bubble(true, run.asked, at: DateTime.now()));
+    }
+    final live = tail ?? _Bubble(false, '', at: DateTime.now());
+    setState(() {
+      live.text = run.text;
+      live.failed = false;
+      live.steps
+        ..clear()
+        ..addAll([for (final label in run.tools) ProcessStep(label)..done = true])
+        ..add(ProcessStep(_backgroundStep));
+      for (final card in run.cards) {
+        if (!live.cards.any((c) => c.id == card.id)) live.cards.add(card);
+      }
+      if (!_bubbles.contains(live)) _bubbles.add(live);
+      _live = live;
+      _busy = true;
+      _watching = true;
+    });
+    _toBottom(force: true);
+    _runPoll?.cancel();
+    _runPoll = Timer.periodic(
+      const Duration(milliseconds: 1200),
+      (_) => unawaited(_pollRun(id)),
+    );
+  }
+
+  Future<void> _pollRun(String id) async {
+    final client = _runWatch;
+    final live = _live;
+    if (client == null || live == null || !_watching || id != _sessionId) return;
+    CoreRun? fetched;
+    try {
+      fetched = await client.runStatus(id);
+    } catch (_) {
+      return; // 偶尔一次不通：下一拍再试，不把已经说出来的话弄没。
+    }
+    if (!mounted || id != _sessionId || !_watching || !identical(_live, live)) return;
+    final run = fetched;
+    if (run == null) {
+      await _finishWatching(note: '这一轮的记录找不到了');
+      return;
+    }
+    setState(() {
+      live.text = run.text;
+      live.steps
+        ..clear()
+        ..addAll([for (final label in run.tools) ProcessStep(label)..done = true])
+        ..add(ProcessStep(_backgroundStep));
+      for (final card in run.cards) {
+        if (!live.cards.any((c) => c.id == card.id)) live.cards.add(card);
+      }
+    });
+      for (final raw in run.asks) {
+        final prompt = AskPrompt.fromJson(raw);
+        if (prompt == null) continue;
+        final i = live.asks.indexWhere((a) => a.id == prompt.id);
+        if (i < 0) {
+          live.asks.add(prompt);
+        } else {
+          live.asks[i].status = prompt.status;
+        }
+      }
+    _toBottom();
+    if (!run.running) await _finishWatching(run: run);
+  }
+
+  /// 收住：「还在后台跑」那一步摘掉，落最终全文，接着平常的收尾。
+  Future<void> _finishWatching({CoreRun? run, String? note}) async {
+    _runPoll?.cancel();
+    _runPoll = null;
+    _watching = false;
+    final client = _runWatch;
+    _runWatch = null;
+    client?.close();
+    final live = _live;
+    if (live != null) {
+      live.steps.removeWhere((s) => s.label == _backgroundStep);
+      if (run != null) {
+        if (run.text.trim().isNotEmpty) live.text = run.text;
+        live.failed = run.failed;
+        final why = (run.error ?? '').trim();
+        if (why.isNotEmpty && live.text.trim().isEmpty) {
+          live.text = '（这次没跑完：$why）';
+        }
+      }
+      if (note != null) {
+        live.failed = true;
+        live.text = live.text.trim().isEmpty ? note : '${live.text}\n\n$note';
+      }
+      if (live.text.trim().isEmpty && live.steps.isEmpty && live.cards.isEmpty) {
+        _bubbles.remove(live);
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _live = null;
+      });
+      _toBottom();
+    }
+    await _persist();
+    final mem = _memory;
+    if (mem != null && live != null && live.text.trim().isNotEmpty) {
+      unawaited(mem.reportTurn(run?.asked ?? '', live.text, sid: _sessionId));
+    }
+    final queued = _steer;
+    _steer = null;
+    if (queued != null && mounted) _sendText(queued);
+  }
+
+  /// 回来时这一轮已经跑完了：把本地断掉的尾巴换成内核里的全文。
+  void _settleRun(CoreRun run) {
+    final text = run.text.trim();
+    if (text.isEmpty) {
+      if (run.failed) _noteRunEnd('（这次没跑完${_why(run)}）');
+      return;
+    }
+    final tail = _tailFor(run);
+    if (tail == null) {
+      setState(() {
+        if (run.asked.trim().isNotEmpty) {
+          _bubbles.add(_Bubble(true, run.asked, at: DateTime.now()));
+        }
+        _bubbles.add(_bubbleOf(run));
+      });
+      unawaited(_persist(bump: false));
+      _toBottom(force: true);
+      return;
+    }
+    if (_localPartOf(tail.text) == text) return;
+    setState(() {
+      tail.text = text;
+      tail.failed = false;
+      _mergeRun(tail, run);
+    });
+    unawaited(_persist(bump: false));
+    _toBottom();
+  }
+
+  _Bubble _bubbleOf(CoreRun run) {
+    final b = _Bubble(false, run.text.trim(), at: DateTime.now());
+    _mergeRun(b, run);
+    return b;
+  }
+
+  /// 工具步骤和卡：按 label / id 去重，别重复摆。
+  void _mergeRun(_Bubble b, CoreRun run) {
+    for (final label in run.tools) {
+      if (!b.steps.any((s) => s.label == label)) {
+        b.steps.add(ProcessStep(label)..done = true);
+      }
+    }
+    for (final card in run.cards) {
+      if (!b.cards.any((c) => c.id == card.id)) b.cards.add(card);
+    }
+  }
+
+  /// 本地这一轮的回答气泡：她问的那句之后那一条。找不到就 null。
+  _Bubble? _tailFor(CoreRun run) {
+    final asked = run.asked.trim();
+    if (asked.isNotEmpty) {
+      for (var i = _bubbles.length - 1; i >= 0; i--) {
+        final b = _bubbles[i];
+        if (!b.me) continue;
+        final local = _localPartOf(b.text);
+        final same = local.isEmpty || asked.startsWith(local) || local.startsWith(asked);
+        if (!same) continue;
+        for (var j = i + 1; j < _bubbles.length; j++) {
+          if (!_bubbles[j].me) return _bubbles[j];
+        }
+        return null;
+      }
+    }
+    final last = _bubbles.isNotEmpty && !_bubbles.last.me ? _bubbles.last : null;
+    if (last == null) return null;
+    final local = _localPartOf(last.text);
+    final full = run.text.trim();
+    if (local.isEmpty || full.startsWith(local) || local.startsWith(full)) {
+      return last;
+    }
+    return null;
+  }
+
+  /// 本地那条断了的尾巴带着「（后面断了）…」的追注：比前缀时先去掉。
+  static String _localPartOf(String text) {
+    final cut = text.indexOf('（后面断了）');
+    return (cut < 0 ? text : text.substring(0, cut)).trim();
+  }
+
+  String _why(CoreRun run) {
+    final why = (run.error ?? '').trim();
+    return why.isEmpty ? '' : '：$why';
+  }
+
+  /// 没有文字可补时，至少说一声这一轮没走完（同一句只留一条）。
+  void _noteRunEnd(String note) {
+    if (_bubbles.isNotEmpty && !_bubbles.last.me && _bubbles.last.text == note) return;
+    setState(() => _bubbles.add(_Bubble(false, note, at: DateTime.now())));
+    unawaited(_persist(bump: false));
+    _toBottom(force: true);
+  }
+
+  void _stopWatching() {
+    _runPoll?.cancel();
+    _runPoll = null;
+    _watching = false;
+    _runWatch?.close();
+    _runWatch = null;
+  }
+
+  /// 按停后台那一轮：SSE 早断了，得让内核自己收。
+  Future<void> _stopWatchingRun() async {
+    final client = _runWatch;
+    final id = _sessionId;
+    try {
+      await client?.stopRun(id);
+    } catch (_) {
+      // 已经停了 / 路不通：下面这一拉会说明白。
+    }
+    // 停完再拉一次：把内核已经说出来的最后几个字补上。
+    await _pollRun(id);
+    if (_watching) await _finishWatching();
   }
 
   /// 和内核说话：一句话发过去，SSE 回来什么画什么。
@@ -986,6 +1374,8 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         text: text.trim(),
         // 这串对话的药丸上写着哪只，就真让内核用哪只。
         model: _model,
+        // 深度思考开着，就让后端把这一轮设成 high 档推理。
+        reasoning: _showProcess ? 'high' : null,
         imageBase64: image == null ? null : base64Encode(image),
         imageMime: mime,
         files: files,
@@ -1016,8 +1406,16 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
               event.askLabel!.isEmpty ? '等她点头' : event.askLabel!,
             );
             live.steps.add(open!);
+            final prompt = AskPrompt(
+              id: event.askId!,
+              tool: event.askTool ?? '',
+              label: event.askLabel ?? '',
+              preview: event.askPreview ?? '',
+            );
+            if (!live.asks.any((a) => a.id == prompt.id)) {
+              live.asks.add(prompt);
+            }
             paint(force: true);
-            unawaited(_confirmAsk(core, event, open!));
           }
         },
       );
@@ -1034,97 +1432,22 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   }
 
   /// 服务端问「要不要动这一下」：用同一套底栏弹层，问完把话带回内核。
-  Future<void> _confirmAsk(
-    CoreChat core,
-    CoreEvent event,
-    ProcessStep step,
-  ) async {
-    final label = event.askLabel!.isEmpty ? event.askTool! : event.askLabel!;
-    final allowed = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (sheet) {
-        final s = SottoSkin.of(sheet);
-        final t = Tokens.of(sheet);
-        return SafeArea(
-          top: false,
-          child: Container(
-            decoration: s.surface(s.quote, R.xl, blur: 16),
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: s.line,
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text('让我$label？', style: serifStyle(t, size: 18)),
-                if (event.askPreview!.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  // 脚本的确认条要露代码，可能很长：给个上限，里面滚，
-                  // 别把弹层撑出屏幕（长脚本曾直接 overflow）。
-                  AskPreview(
-                    text: event.askPreview!,
-                    style: sansStyle(t, size: 14, color: s.muted, height: 1.5),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(sheet).pop(false),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: s.ink,
-                          side: BorderSide(color: s.line),
-                          minimumSize: const Size(0, 44),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(R.md),
-                          ),
-                        ),
-                        child: const Text('先不'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: () => Navigator.of(sheet).pop(true),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: s.pink,
-                          minimumSize: const Size(0, 44),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(R.md),
-                          ),
-                        ),
-                        child: const Text('可以'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    step.done = true;
-    step.bad = allowed != true;
-    final verdict = allowed == true ? '可以，你动吧' : '先别动';
-    live_note(verdict);
+  Future<void> _answerAsk(AskPrompt ask, bool allow) async {
+    if (!ask.pending) return;
+    setState(() => ask.status = allow ? 'allowed' : 'denied');
+    final core = CoreChat(baseUrl: kBaseUrl, token: kPanelKey);
     try {
-      await core.approve(event.askId!, allowed == true);
-    } catch (_) {}
-    if (mounted) setState(() {});
+      await core.approve(ask.id, allow);
+    } catch (_) {
+      if (mounted) {
+        setState(() => ask.status = 'pending');
+        _toast('没送出去，再点一次');
+      }
+    } finally {
+      core.close();
+    }
   }
+
 
   /// 确认的话也留一行在过程里，回头知道自己当时怎么答的。
   void live_note(String text) {
@@ -1138,7 +1461,11 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     try {
       store.writeChat(_sessionId, [
         for (final b in _bubbles)
-          {
+          if (b.text.isNotEmpty ||
+              b.steps.isNotEmpty ||
+              b.cards.isNotEmpty ||
+              b.image != null)
+            {
             'me': b.me,
             'text': b.text,
             'at': b.at?.toIso8601String() ?? '',
@@ -1230,7 +1557,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   Future<void> _deleteSession(String id) async {
     final store = _store;
     if (store == null || _busy) return;
-    final yes = await showSottoDialog<bool>(
+    final yes = await showConduitDialog<bool>(
       context,
       title: '删掉这个对话？',
       content: (_) => const Text('只删这台手机上的这一串聊天，别的对话、便笺和报告都不动。'),
@@ -1285,7 +1612,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => _buildSotto(context);
+  Widget build(BuildContext context) => _buildConduit(context);
 
   /// 一个十几字节的小文件，同步读；异步读会在启动时多挂一拍，测试里也不好等。
   /// 存的可能是旧格式（没有供应商前缀），`_boot` 里会再比一遍清单。
@@ -1314,10 +1641,10 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
 
   Future<void> _pickModel() async {
     final rows = _toolModels;
-    final picked = await showSottoSheet<String>(
+    final picked = await showConduitSheet<String>(
       context,
       builder: (ctx) {
-        final s = SottoSkin.of(ctx);
+        final s = ConduitSkin.of(ctx);
         // 按厂商分组，组内保持服务端给的顺序。
         final groups = <String, List<AgentModel>>{};
         for (final m in rows) {
@@ -1345,7 +1672,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
                 child: Text(group.key, style: s.detail(ctx)),
               ),
               for (final m in group.value)
-                SottoOption(
+                ConduitOption(
                   label: m.label.isEmpty ? m.id : m.label,
                   detail: [
                     if (m.note.isNotEmpty) m.note,
@@ -1389,16 +1716,5 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     _scaffoldKey.currentState?.openDrawer();
   }
 
-  String _sessionMeta(ChatSession s) {
-    final own = s.model.trim();
-    final label = shortModelName(_portable(own.isEmpty ? _defaultModel : own));
-    final when = DateTime.fromMillisecondsSinceEpoch(s.updated);
-    final now = DateTime.now();
-    final sameDay =
-        when.year == now.year && when.month == now.month && when.day == now.day;
-    final stamp = sameDay
-        ? '${when.hour.toString().padLeft(2, '0')}:${when.minute.toString().padLeft(2, '0')}'
-        : '${when.month}月${when.day}日';
-    return '$label · $stamp${s.count > 0 ? ' · ${s.count} 句' : ''}';
-  }
+
 }

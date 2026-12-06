@@ -107,7 +107,7 @@ class _HandCardViewState extends State<HandCardView> {
       ..addJavaScriptChannel('HanaCard', onMessageReceived: _onBridge)
       ..setNavigationDelegate(
         NavigationDelegate(
-          onPageFinished: (_) => _injectBridge(controller),
+          onPageFinished: (_) => _injectBridge(controller, _skinCss(context)),
           onNavigationRequest: (req) {
             final uri = Uri.tryParse(req.url);
             if (uri != null && (uri.scheme == 'hcard' || uri.scheme == 'about')) {
@@ -128,9 +128,43 @@ class _HandCardViewState extends State<HandCardView> {
 
   /// 卡片页本来是往网页的父窗口 postMessage；在 WebView 里没有父窗口，
   /// 把 postMessage 接到原生通道上，高度和「回话」就都通了。
-  void _injectBridge(WebViewController controller) {
-    const js = '''
+  /// 把当前皮肤倒进卡片页：HDS 规则 2——嵌入页 html/body 透明，背景/墨色/强调色
+  /// 一律从外壳注入，卡片不再写死 #faf8f5 / #9274ba，换肤时整张卡跟着变。
+  String _skinCss(BuildContext context) {
+    final s = ConduitSkin.of(context);
+    String hex(Color c) =>
+        '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+    // 卡片的强调色用 heart（粉）——Conduit 里它就是「卡片/记忆条上的品牌色」；
+    // s.accent 是近黑，做 h2 竖线、链接会显得脏。
+    final a = s.heart;
+    final rule = [
+      '--accent: ${hex(a)}',
+      '--accent-hover: ${hex(a)}',
+      // rgba(…) 的 0-255 分量：Flutter 3.27+ 的 Color.r/g/b 是 0-1 的 double
+      '--accent-light: rgba(${(a.r * 255).round()}, ${(a.g * 255).round()}, ${(a.b * 255).round()}, 0.10)',
+      '--bg: ${hex(s.canvas)}',
+      '--bg-card: ${hex(s.incoming)}',
+      '--bg-deep: ${hex(s.quote)}',
+      '--text: ${hex(s.ink)}',
+      '--text-muted: ${hex(s.muted)}',
+      '--text-light: ${hex(s.muted)}',
+      '--border: ${hex(s.line)}',
+      '--radius-card: 16px',
+    ].join('; ');
+    return ':root{ $rule; }';
+  }
+
+  /// 卡片页本来是往网页的父窗口 postMessage；在 WebView 里没有父窗口，
+  /// 把 postMessage 接到原生通道上，高度和「回话」就都通了。皮肤先注入再挂桥。
+  void _injectBridge(WebViewController controller, String skinCss) {
+    final js = '''
 (function(){
+  if (!document.getElementById('hana-skin')) {
+    var st = document.createElement('style');
+    st.id = 'hana-skin';
+    st.textContent = ${jsonEncode(skinCss)};
+    document.head.appendChild(st);
+  }
   if (window.__hanaBridged) return;
   window.__hanaBridged = 1;
   var post = function(m){
@@ -172,7 +206,7 @@ class _HandCardViewState extends State<HandCardView> {
 
   @override
   Widget build(BuildContext context) {
-    final s = SottoSkin.of(context);
+    final s = ConduitSkin.of(context);
     final t = Tokens.of(context);
     // FilledButton 会用自己的 textStyle 盖掉 DefaultTextStyle，字体族会丢，
     // 中文就变成方框；这里把上层正在用的字体族接过来。
@@ -193,7 +227,7 @@ class _HandCardViewState extends State<HandCardView> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
-                  color: s.pink.withValues(alpha: 0.10),
+                  color: s.incoming,
                   borderRadius: BorderRadius.circular(R.sm),
                 ),
                 child: Text(
@@ -201,7 +235,7 @@ class _HandCardViewState extends State<HandCardView> {
                   style: sansStyle(
                     t,
                     size: 11,
-                    color: s.pink,
+                    color: s.muted,
                     weight: FontWeight.w600,
                   ),
                 ),
@@ -209,7 +243,12 @@ class _HandCardViewState extends State<HandCardView> {
             ),
           Text(
             card.title,
-            style: s.heading(context).copyWith(fontSize: 15, height: 1.3),
+            style: sansStyle(
+              t,
+              size: 15,
+              weight: FontWeight.w600,
+              height: 1.3,
+            ),
           ),
           if (card.note.isNotEmpty)
             Padding(
@@ -231,7 +270,7 @@ class _HandCardViewState extends State<HandCardView> {
     );
   }
 
-  Widget _freeBody(SottoSkin s, Tokens t) {
+  Widget _freeBody(ConduitSkin s, Tokens t) {
     final web = _web;
     if (!_canUseWebView || web == null) {
       return Padding(
@@ -274,7 +313,7 @@ class _HandCardViewState extends State<HandCardView> {
                     style: sansStyle(
                       t,
                       size: 12,
-                      color: s.pink,
+                      color: s.muted,
                       weight: FontWeight.w600,
                     ),
                   ),
@@ -286,7 +325,7 @@ class _HandCardViewState extends State<HandCardView> {
     );
   }
 
-  Widget _choiceBody(SottoSkin s, Tokens t, String? family) {
+  Widget _choiceBody(ConduitSkin s, Tokens t, String? family) {
     final card = widget.card;
     final locked = widget.answered;
     final chosen = _picked >= 0 && _picked < card.options.length
@@ -308,15 +347,15 @@ class _HandCardViewState extends State<HandCardView> {
               padding: const EdgeInsets.only(top: 10),
               child: SizedBox(
                 width: double.infinity,
-                height: SottoSkin.target,
+                height: ConduitSkin.target,
                 child: FilledButton(
                   onPressed: chosen == null
                       ? null
                       : () => widget.onPick?.call(card, chosen),
                   style: FilledButton.styleFrom(
-                    backgroundColor: s.pink,
-                    disabledBackgroundColor: s.pink.withValues(alpha: 0.10),
-                    foregroundColor: Colors.white,
+                    backgroundColor: s.ink,
+                    disabledBackgroundColor: s.incoming,
+                    foregroundColor: s.canvas,
                     disabledForegroundColor: s.muted,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(R.md),
@@ -333,7 +372,7 @@ class _HandCardViewState extends State<HandCardView> {
                       t,
                       size: 14,
                       weight: FontWeight.w600,
-                      color: Colors.white,
+                      color: chosen == null ? s.muted : s.canvas,
                     ).copyWith(fontFamily: family),
                   ),
                 ),
@@ -344,7 +383,7 @@ class _HandCardViewState extends State<HandCardView> {
               padding: const EdgeInsets.only(top: 2),
               child: SizedBox(
                 width: double.infinity,
-                height: SottoSkin.target,
+                height: ConduitSkin.target,
                 child: TextButton(
                   onPressed: () => widget.onMessage?.call(card.skipMessage),
                   style: TextButton.styleFrom(
@@ -368,17 +407,17 @@ class _HandCardViewState extends State<HandCardView> {
 
   /// 「其他回答」：收起时是一行虚线，点开变成输入框 + 提交。
   /// 选项常常盖不全，缺这条路就只能干看着。
-  Widget _customRow(SottoSkin s, Tokens t, String? family) {
+  Widget _customRow(ConduitSkin s, Tokens t, String? family) {
     final card = widget.card;
     if (!_customOpen) {
       return Padding(
         padding: const EdgeInsets.only(top: 8),
         child: SizedBox(
-          height: SottoSkin.target,
+          height: ConduitSkin.target,
           child: OutlinedButton(
             onPressed: () => setState(() => _customOpen = true),
             style: OutlinedButton.styleFrom(
-              foregroundColor: s.pink,
+              foregroundColor: s.ink,
               side: BorderSide(color: s.line),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(R.md),
@@ -423,6 +462,14 @@ class _HandCardViewState extends State<HandCardView> {
                   borderRadius: BorderRadius.circular(R.md),
                   borderSide: BorderSide(color: s.line),
                 ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(R.md),
+                  borderSide: BorderSide(color: s.line),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(R.md),
+                  borderSide: BorderSide(color: s.ink, width: 1.2),
+                ),
               ),
             ),
           ),
@@ -436,8 +483,8 @@ class _HandCardViewState extends State<HandCardView> {
                 widget.onMessage?.call(card.customMessage(text));
               },
               style: FilledButton.styleFrom(
-                backgroundColor: s.pink,
-                foregroundColor: Colors.white,
+                backgroundColor: s.ink,
+                foregroundColor: s.canvas,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(R.md),
                 ),
@@ -456,7 +503,7 @@ class _HandCardViewState extends State<HandCardView> {
   }
 
   Widget _option(
-    SottoSkin s,
+    ConduitSkin s,
     Tokens t,
     int i,
     HandCardOption option,
@@ -472,13 +519,13 @@ class _HandCardViewState extends State<HandCardView> {
             ? null
             : () => setState(() => _picked = i),
         child: Container(
-          constraints: const BoxConstraints(minHeight: SottoSkin.target),
+          constraints: const BoxConstraints(minHeight: ConduitSkin.target),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
-            color: selected ? s.pink.withValues(alpha: 0.12) : Colors.transparent,
+            color: selected ? s.quote : Colors.transparent,
             borderRadius: BorderRadius.circular(R.md),
             border: Border.all(
-              color: selected ? s.pink : s.line,
+              color: selected ? s.ink : s.line,
               width: selected ? 1.2 : 1,
             ),
           ),
@@ -517,7 +564,7 @@ class _HandCardViewState extends State<HandCardView> {
                 ),
               ),
               if (selected)
-                Icon(Icons.check_circle_outline, size: 18, color: s.pink),
+                Icon(Icons.check_circle_outline, size: 18, color: s.ink),
             ],
           ),
         ),

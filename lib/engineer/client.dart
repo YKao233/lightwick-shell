@@ -18,10 +18,10 @@ class EngineerApiException implements Exception {
 
 /// Native client for the existing revisioned archives. Never retry writes.
 class EngineerClient {
-  EngineerClient({Uri? base, http.Client? transport, String key = kPanelKey})
+  EngineerClient({Uri? base, http.Client? transport, String? key})
     : _base = base ?? Uri.parse(kBaseUrl),
       _transport = transport,
-      _key = key;
+      _key = key ?? kPanelKey;
 
   final Uri _base;
   final http.Client? _transport;

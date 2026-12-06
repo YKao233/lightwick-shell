@@ -128,6 +128,22 @@ Map<String, Object?> payload({
 };
 
 void main() {
+  testWidgets('settings no longer offer the legacy stock page', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StockPage(
+          load: () async => StockSnapshot.fromJson(payload(), now: now),
+          initialTab: 3,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('隐藏市值、盈亏与占比'), findsOneWidget);
+    expect(find.text('原股票工具'), findsNothing);
+    expect(find.text('原股票网页'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   test(
     'distinguishes self-owned values, the plan sides and explicit status',
     () {
@@ -198,13 +214,12 @@ void main() {
     ) async {
       await tester.binding.setSurfaceSize(Size(width, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      var opened = 0;
+
       await tester.pumpWidget(
         MaterialApp(
           theme: width == 430 ? ThemeData.dark() : ThemeData.light(),
           home: StockPage(
             load: () async => StockSnapshot.fromJson(payload(), now: now),
-            openTools: () => opened++,
           ),
         ),
       );
@@ -219,13 +234,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('计划 B'), findsNothing);
       expect(find.text('达价待确认'), findsOneWidget);
-      await tester.tap(find.text('持仓').last);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('查看全部 →'), 200);
+      await tester.tap(find.text('查看全部 →'));
       await tester.pumpAndSettle();
       expect(find.text('我的持仓'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('原股票工具'));
-      expect(opened, 1);
+      expect(find.text('原股票工具'), findsNothing);
       await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       await tester.tap(find.text('总览'));
@@ -293,12 +312,10 @@ void main() {
               return StockSnapshot.fromJson(payload(), now: now);
             },
             service: service,
-            openTools: () {},
+            initialTab: 1,
           ),
         ),
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('持仓'));
       await tester.pumpAndSettle();
       expect(find.text('强弱 78 · 偏强'), findsOneWidget);
       await tester.tap(find.text('持仓 A'));
@@ -357,12 +374,10 @@ void main() {
         theme: ThemeData.dark(),
         home: StockPage(
           load: () async => StockSnapshot.fromJson(raw, now: now),
-          openTools: () {},
+          initialTab: 1,
         ),
       ),
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('持仓'));
     await tester.pumpAndSettle();
     expect(find.text('成本 8.50 · 自有 100 股 · 代持 50 股'), findsOneWidget);
     expect(find.text('+17.65% · +150.00 元'), findsOneWidget);
@@ -377,9 +392,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('隐藏市值、盈亏与占比'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('持仓'));
+    await tester.tap(find.text('总览'));
     await tester.pumpAndSettle();
-    expect(find.text('浮盈亏 ••••'), findsWidgets);
+    expect(find.text('••••'), findsWidgets);
     expect(find.textContaining('150.00'), findsNothing);
     expect(find.textContaining('代持 50 股'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -396,12 +411,12 @@ void main() {
             if (calls++ == 0) throw StateError('offline');
             return StockSnapshot.fromJson(payload(), now: now);
           },
-          openTools: () {},
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(find.text('暂时读不到股票数据'), findsOneWidget);
+    expect(find.text('原股票工具'), findsNothing);
     expect(find.text('1,000.00'), findsNothing);
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();

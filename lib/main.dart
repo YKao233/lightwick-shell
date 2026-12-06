@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'api.dart';
+import 'hand_config.dart';
 import 'home_page.dart';
 import 'note_local.dart';
 import 'share_bridge.dart';
@@ -39,6 +40,11 @@ Future<void> seedPanelCookie() async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 连哪台电脑：配对过的手机用自己存的地址和 token，没配过的退回编译期那份。
+  // 放在最前面——后面 seedPanelCookie 和所有请求都读 kBaseUrl / kPanelKey。
+  try {
+    await HandConfig.load();
+  } catch (_) {}
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(statusBarColor: Colors.transparent),
   );

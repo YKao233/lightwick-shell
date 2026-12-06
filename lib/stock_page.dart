@@ -15,7 +15,7 @@ class StockPage extends StatefulWidget {
   const StockPage({
     super.key,
     required this.load,
-    required this.openTools,
+
     this.loadThs,
     this.service,
     this.initialTab = 0,
@@ -24,7 +24,7 @@ class StockPage extends StatefulWidget {
 
   final Future<StockSnapshot> Function() load;
   final Future<StockSnapshot> Function()? loadThs;
-  final VoidCallback openTools;
+
   final StockService? service;
 
   /// 0 总览 / 1 我的持仓 / 2 买卖单 / 3 我的
@@ -115,7 +115,7 @@ class _StockPageState extends State<StockPage> {
                   load: widget.load,
                   loadThs: widget.loadThs,
                   service: widget.service,
-                  openTools: widget.openTools,
+
                   initialTab: tab,
                   standalone: true,
                 ),
@@ -361,13 +361,10 @@ class _StockPageState extends State<StockPage> {
   Widget _initial() => _card([
     Text(_loading ? '正在读取股票快照…' : '暂时读不到股票数据', style: _style(18, bold: true)),
     if (!_loading) ...[
-      Text('检查网络后重试，也可打开原股票工具。', style: _style(14, color: s.sub)),
+      Text('检查网络后重试。', style: _style(14, color: s.sub)),
       Wrap(
         spacing: 8,
-        children: [
-          TextButton(onPressed: _refresh, child: const Text('重试')),
-          TextButton(onPressed: widget.openTools, child: const Text('原股票工具')),
-        ],
+        children: [TextButton(onPressed: _refresh, child: const Text('重试'))],
       ),
     ],
   ]);
@@ -924,14 +921,15 @@ class _StockPageState extends State<StockPage> {
   Future<void> _openNativeTools({StockInstrument? row}) async {
     final service = widget.service;
     if (service == null) {
-      widget.openTools();
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('股票工具暂时不可用，请返回首页重试。')));
       return;
     }
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => StockToolsPage(
           service: service,
-          openLegacy: widget.openTools,
+
           initialCode: row?.code,
           initialName: row?.name,
         ),
@@ -1599,14 +1597,6 @@ class _StockPageState extends State<StockPage> {
         subtitle: const Text('截图识别、网格重算、评级队列'),
         trailing: const Icon(Icons.chevron_right),
       ),
-    const SizedBox(height: 8),
-    ListTile(
-      contentPadding: EdgeInsets.zero,
-      onTap: widget.openTools,
-      title: const Text('原股票工具'),
-      subtitle: const Text('持仓导入、评级、网格和研究报告'),
-      trailing: const Icon(Icons.chevron_right),
-    ),
   ]);
 }
 

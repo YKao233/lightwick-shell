@@ -67,6 +67,11 @@ class Tokens {
 }
 
 /// 中文优先的字体栈：标题用衬线，正文用无衬线。
+///
+/// 正文**不点名族名**，跟 Conduit 一样交给系统（iOS SF / Android Roboto，
+/// 中文由系统回退到 Noto/Source Han）。测试要出图时把它设成 'Roboto'，
+/// 并把一份含中文的字体注册到同名族，否则无头渲染会掉进测试默认字形。
+String? kSans;
 const kSerif = 'Noto Serif CJK SC';
 const kSerifFallback = <String>[
   'Noto Serif SC',
@@ -236,6 +241,7 @@ TextStyle sansStyle(
   double height = 1.4,
   double letterSpacing = 0,
 }) => TextStyle(
+  fontFamily: kSans,
   fontSize: size,
   fontWeight: weight,
   color: color ?? t.ink,

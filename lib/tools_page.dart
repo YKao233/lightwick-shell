@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'hand_config.dart';
 import 'note_ink.dart';
 import 'theme.dart';
 import 'web_kit.dart';
@@ -119,6 +120,8 @@ class ToolsPage extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
                         _novelCard(n, t),
+                        const SizedBox(height: 12),
+                        _pairEntry(context, n, t),
                         const SizedBox(height: 6),
                         _syncLine(n, t, stats),
                       ],
@@ -416,6 +419,296 @@ class ToolsPage extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// 换一台电脑：卡上是入口，点开才展开四步（2026-12-06）。
+  Widget _pairEntry(BuildContext context, NoteInk n, Tokens t) {
+    return _card(
+      n,
+      onTap: () => _openPairSheet(context, n, t),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+        child: Row(
+          children: [
+            Icon(Icons.devices_other_outlined, size: 18, color: n.accent),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '换一台电脑',
+                    style: sansStyle(
+                      t,
+                      size: 13,
+                      weight: FontWeight.w600,
+                      color: n.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '换手机 / 换电脑时照这个走',
+                    style: sansStyle(t, size: 11.5, color: n.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: n.muted.withValues(alpha: 0.8),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPairSheet(BuildContext context, NoteInk n, Tokens t) async {
+    const steps = <(String, String)>[
+      ('1', '电脑浏览器开 http://<电脑名>:8765/pair'),
+      ('2', '点「生成配对码」，十分钟内有效，一码用一次'),
+      ('3', '把地址和 6 位码填在下面，点「连上它」'),
+      ('4', '连上后这台手机一直用它，旧手机不用动'),
+    ];
+    final baseCtrl = TextEditingController(
+      text: HandConfig.base.isNotEmpty ? HandConfig.base : kBaseUrl,
+    );
+    final codeCtrl = TextEditingController();
+    var busy = false;
+    String? error;
+    String? okText;
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final inset = MediaQuery.of(ctx).padding.bottom;
+          Future<void> submit() async {
+            if (busy) return;
+            setSheet(() {
+              busy = true;
+              error = null;
+              okText = null;
+            });
+            try {
+              final res = await claimPair(
+                base: baseCtrl.text,
+                code: codeCtrl.text,
+                name: '小花的手机',
+              );
+              final token = '${res['token'] ?? ''}';
+              if ((res['ok'] ?? false) != true || token.isEmpty) {
+                setSheet(() {
+                  busy = false;
+                  error = '${res['detail'] ?? '配对没成，再要一个码试试'}';
+                });
+                return;
+              }
+              final device = res['device'];
+              await HandConfig.save(
+                baseIn: baseCtrl.text,
+                tokenIn: token,
+                nameIn: device is Map ? '${device['name'] ?? ''}' : '',
+              );
+              if (!ctx.mounted) return;
+              Navigator.of(ctx).pop(true);
+            } catch (e) {
+              setSheet(() {
+                busy = false;
+                error = '$e';
+              });
+            }
+          }
+
+          return Container(
+            margin: EdgeInsets.only(top: MediaQuery.of(ctx).size.height * 0.10),
+            decoration: BoxDecoration(
+              color: n.paper,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(22),
+              ),
+            ),
+            padding: EdgeInsets.fromLTRB(20, 10, 20, 18 + inset),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 14),
+                      decoration: BoxDecoration(
+                        color: n.rule,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.devices_other_outlined,
+                        size: 20,
+                        color: n.accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '换一台电脑',
+                        style: sansStyle(
+                          t,
+                          size: 17,
+                          weight: FontWeight.w700,
+                          color: n.ink,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '地址和口令不是写死的；换电脑、换网段都走这条。',
+                    style: sansStyle(
+                      t,
+                      size: 12.5,
+                      color: n.muted,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  for (final (num, text) in steps)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 9),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 19,
+                            height: 19,
+                            alignment: Alignment.center,
+                            margin: const EdgeInsets.only(top: 1),
+                            decoration: BoxDecoration(
+                              color: n.accent.withValues(alpha: 0.10),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Text(
+                              num,
+                              style: sansStyle(
+                                t,
+                                size: 11,
+                                weight: FontWeight.w600,
+                                color: n.accent,
+                                height: 1,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              text,
+                              style: sansStyle(
+                                t,
+                                size: 13.5,
+                                color: n.ink,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: baseCtrl,
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    style: sansStyle(t, size: 13),
+                    decoration: InputDecoration(
+                      labelText: '电脑地址',
+                      hintText: 'http://192.168.1.10:8765/',
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                      labelStyle: sansStyle(t, size: 12.5, color: n.muted),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: codeCtrl,
+                    autocorrect: false,
+                    textCapitalization: TextCapitalization.characters,
+                    maxLength: 6,
+                    style: sansStyle(t, size: 16, letterSpacing: 4),
+                    decoration: InputDecoration(
+                      labelText: '6 位配对码',
+                      hintText: 'ABC123',
+                      isDense: true,
+                      counterText: '',
+                      border: const OutlineInputBorder(),
+                      labelStyle: sansStyle(t, size: 12.5, color: n.muted),
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      error!,
+                      style: sansStyle(t, size: 12, color: const Color(0xFFB45A5A)),
+                    ),
+                  ],
+                  if (okText != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      okText!,
+                      style: sansStyle(t, size: 12, color: n.accent),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: busy ? null : submit,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: n.accent,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        minimumSize: const Size(0, 46),
+                      ),
+                      child: busy
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text('连上它', style: sansStyle(t, size: 14)),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '旧手机不用动；不想要了回 /pair 页撤销。收藏夹归档、审美库收图、下小说这些写动作，会先弹确认条。',
+                    style: sansStyle(t, size: 11.5, color: n.muted, height: 1.6),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    baseCtrl.dispose();
+    codeCtrl.dispose();
+    if (saved == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('连上了，接下来用它'), duration: Duration(seconds: 2)),
+      );
+    }
   }
 
   Widget _syncLine(NoteInk n, Tokens t, ToolStats? stats) {

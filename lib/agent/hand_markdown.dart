@@ -1,6 +1,9 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:markdown/markdown.dart' as md;
 
 /// 把模型写回来的 markdown 排成手帐能看的样子。
@@ -55,11 +58,20 @@ class HandMarkdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (text.trim().isEmpty) return const SizedBox.shrink();
-    final nodes = md.Document(
-      extensionSet: md.ExtensionSet.gitHubFlavored,
-      encodeHtml: false,
-    ).parse(text);
-    final blocks = _blocks(nodes, base);
+    final blocks = <Widget>[];
+    for (final segment in _splitDisplayMath(text)) {
+      if (segment.tex != null) {
+        blocks.add(_mathBlock(segment.tex!, base));
+        continue;
+      }
+      final src = segment.text?.trim() ?? '';
+      if (src.isEmpty) continue;
+      final nodes = md.Document(
+        extensionSet: md.ExtensionSet.gitHubFlavored,
+        encodeHtml: false,
+      ).parse(src);
+      blocks.addAll(_blocks(nodes, base));
+    }
     if (blocks.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -71,6 +83,101 @@ class HandMarkdown extends StatelessWidget {
         ],
       ],
     );
+  }
+
+  /// 先把 `$$...$$` / `\[...\]` 这种独立公式切出去：markdown 不认识它们，
+  /// 混在段落里会原样吐出 `$$`。
+  List<_MathSegment> _splitDisplayMath(String source) {
+    final out = <_MathSegment>[];
+    final pattern = RegExp(r'\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]');
+    var start = 0;
+    for (final match in pattern.allMatches(source)) {
+      if (match.start > start) {
+        out.add(_MathSegment.text(source.substring(start, match.start)));
+      }
+      final tex = (match.group(1) ?? match.group(2) ?? '').trim();
+      if (tex.isNotEmpty) out.add(_MathSegment.math(tex));
+      start = match.end;
+    }
+    if (start < source.length) {
+      out.add(_MathSegment.text(source.substring(start)));
+    }
+    return out;
+  }
+
+  Widget _mathBlock(String tex, TextStyle style) {
+    final fallback = style.copyWith(color: muted, fontSize: (style.fontSize ?? 15) - 1);
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: constraints.maxWidth),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Math.tex(
+                tex,
+                mathStyle: MathStyle.display,
+                textStyle: style.copyWith(fontSize: (style.fontSize ?? 15) + 1),
+                onErrorFallback: (_) => Text(tex, style: fallback),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── 公式 ───────────────────────────────────────────────────────────
+
+  static final _inlineMath = RegExp(r'\$([^\$\n]+?)\$');
+
+  bool _hasInlineMath(md.Element node) =>
+      _inlineMath.allMatches(node.textContent).any(_looksLikeMath);
+
+  /// `$5` 这种价格不当公式：内容里至少得有一个字母、反斜杠或公式符号。
+  bool _looksLikeMath(Match match) {
+    final body = match.group(1) ?? '';
+    return RegExp(r'[A-Za-z\\^_{}]').hasMatch(body);
+  }
+
+  /// 段里有 `$x$`：这一段改用 Text.rich（WidgetSpan 和 SelectableText 不兼容）。
+  Widget _paragraphWithMath(md.Element node, TextStyle style) {
+    final spans = <InlineSpan>[];
+    for (final child in node.children ?? const <md.Node>[]) {
+      if (child is md.Text) {
+        var start = 0;
+        for (final match in _inlineMath.allMatches(child.text)) {
+          if (!_looksLikeMath(match)) continue;
+          if (match.start > start) {
+            spans.add(TextSpan(
+              text: child.text.substring(start, match.start),
+              style: style,
+            ));
+          }
+          final tex = (match.group(1) ?? '').trim();
+          spans.add(WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 1),
+              child: Math.tex(
+                tex,
+                mathStyle: MathStyle.text,
+                textStyle: style,
+                onErrorFallback: (_) => Text('\$$tex\$', style: style),
+              ),
+            ),
+          ));
+          start = match.end;
+        }
+        if (start < child.text.length) {
+          spans.add(TextSpan(text: child.text.substring(start), style: style));
+        }
+        continue;
+      }
+      if (child is md.Element) spans.addAll(_inline([child], style));
+    }
+    return Text.rich(TextSpan(children: spans), style: style);
   }
 
   // ── 块 ─────────────────────────────────────────────────────────────
@@ -86,7 +193,11 @@ class HandMarkdown extends StatelessWidget {
       if (node is! md.Element) continue;
       switch (node.tag) {
         case 'p':
-          out.add(_selectable(TextSpan(children: _inline(node.children, style)), style));
+          if (_hasInlineMath(node)) {
+            out.add(_paragraphWithMath(node, style));
+          } else {
+            out.add(_selectable(TextSpan(children: _inline(node.children, style)), style));
+          }
         case 'h1':
         case 'h2':
         case 'h3':
@@ -131,10 +242,11 @@ class HandMarkdown extends StatelessWidget {
   Widget _heading(md.Element el, TextStyle style) {
     final level = int.tryParse(el.tag.substring(1)) ?? 1;
     final scale = switch (level) {
-      1 => 1.34,
-      2 => 1.22,
-      3 => 1.12,
-      _ => 1.04,
+      // 照 Hanako 的 .md-content h1..h6：1.2 / 1.1 / 1.05 / 1em。
+      1 => 1.2,
+      2 => 1.1,
+      3 => 1.05,
+      _ => 1.0,
     };
     final h = serif.copyWith(
       fontSize: (base.fontSize ?? 15) * scale,
@@ -148,24 +260,110 @@ class HandMarkdown extends StatelessWidget {
   }
 
   Widget _code(md.Element el) {
+    // 语言写在里面的 <code class="language-xxx"> 上，不在 <pre> 上。
+    String lang = '';
+    final codeEl = (el.children ?? const <md.Node>[])
+        .whereType<md.Element>()
+        .where((e) => e.tag == 'code')
+        .firstOrNull;
+    final cls = codeEl?.attributes['class'] ?? '';
+    if (cls.startsWith('language-')) {
+      lang = cls.substring(9);
+    } else if (cls.trim().isNotEmpty) {
+      lang = cls.trim();
+    }
     final code = el.textContent.replaceFirst(RegExp(r'\n+$'), '');
+    final mono = base.copyWith(
+      fontFamily: _monoFamily,
+      fontFamilyFallback: _monoFallback,
+      fontSize: 12,
+      height: 1.62,
+      color: muted,
+    );
+    final label = lang.isEmpty ? '代码' : lang;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
       decoration: BoxDecoration(
         color: codeBg,
         borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: rule.withValues(alpha: 0.8)),
       ),
-      child: SelectableText(
-        code,
-        contextMenuBuilder: menuBuilder,
-        style: base.copyWith(
-          fontFamily: _monoFamily,
-          fontFamilyFallback: _monoFallback,
-          fontSize: 12,
-          height: 1.62,
-          color: muted,
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Builder(
+            builder: (context) => Container(
+              padding: const EdgeInsets.fromLTRB(11, 6, 6, 5),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: rule.withValues(alpha: 0.55)),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: base.copyWith(
+                        fontFamily: _monoFamily,
+                        fontFamilyFallback: _monoFallback,
+                        fontSize: 10.5,
+                        height: 1.2,
+                        letterSpacing: 0.2,
+                        color: muted.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: code));
+                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                        const SnackBar(
+                          content: Text('代码已复制'),
+                          behavior: SnackBarBehavior.floating,
+                          duration: Duration(milliseconds: 900),
+                        ),
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.copy_rounded,
+                            size: 12,
+                            color: muted.withValues(alpha: 0.85),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '复制',
+                            style: mono.copyWith(fontSize: 11, height: 1.2),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(11, 8, 11, 10),
+              child: SelectableText(
+                code,
+                contextMenuBuilder: menuBuilder,
+                style: mono,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -257,44 +455,68 @@ class HandMarkdown extends StatelessWidget {
   }
 
   Widget _table(md.Element el, TextStyle style) {
-    final rows = (el.children ?? const <md.Node>[]).whereType<md.Element>().toList();
-    final cell = style.copyWith(fontSize: (style.fontSize ?? 15) - 1, height: 1.5);
-    return Container(
-      decoration: BoxDecoration(
-        border: Border.all(color: rule),
-        borderRadius: BorderRadius.circular(9),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var r = 0; r < rows.length; r++)
-            Container(
-              decoration: BoxDecoration(
-                border: r == rows.length - 1
-                    ? null
-                    : Border(bottom: BorderSide(color: rule.withValues(alpha: 0.6))),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final td in (rows[r].children ?? const <md.Node>[]).whereType<md.Element>())
-                    Expanded(
-                      child: _selectable(
-                        TextSpan(
-                          children: _inline(
-                            td.children,
-                            r == 0 ? cell.copyWith(fontWeight: FontWeight.w600) : cell,
-                          ),
+    // markdown 包的表格节点是 table > thead/tbody > tr > th/td，
+    // 不是 table > tr：先摊平，否则每一行会被塞进第一列。
+    final rows = <List<md.Element>>[];
+    for (final section in (el.children ?? const <md.Node>[]).whereType<md.Element>()) {
+      final trs = section.tag == 'tr'
+          ? <md.Element>[section]
+          : (section.children ?? const <md.Node>[])
+              .whereType<md.Element>()
+              .where((e) => e.tag == 'tr');
+      for (final tr in trs) {
+        final cells = (tr.children ?? const <md.Node>[])
+            .whereType<md.Element>()
+            .where((e) => e.tag == 'th' || e.tag == 'td')
+            .toList();
+        if (cells.isNotEmpty) rows.add(cells);
+      }
+    }
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final colCount = rows.fold<int>(0, (n, row) => math.max(n, row.length));
+    final cell = style.copyWith(fontSize: (style.fontSize ?? 15) - 1, height: 1.45);
+    final head = cell.copyWith(fontWeight: FontWeight.w600);
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: constraints.maxWidth),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(9),
+            child: Table(
+              defaultColumnWidth: const IntrinsicColumnWidth(),
+              border: TableBorder.all(color: rule.withValues(alpha: 0.8)),
+              defaultVerticalAlignment: TableCellVerticalAlignment.top,
+              children: [
+                for (var r = 0; r < rows.length; r++)
+                  TableRow(
+                    decoration: r == 0
+                        ? BoxDecoration(color: codeBg)
+                        : (r.isEven
+                            ? BoxDecoration(color: codeBg.withValues(alpha: 0.35))
+                            : null),
+                    children: [
+                      for (var c = 0; c < colCount; c++)
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(9, r == 0 ? 8 : 7, 9, 7),
+                          child: c < rows[r].length
+                              ? Text.rich(
+                                  TextSpan(
+                                    children: _inline(
+                                      rows[r][c].children,
+                                      r == 0 ? head : cell,
+                                    ),
+                                  ),
+                                  style: r == 0 ? head : cell,
+                                )
+                              : const SizedBox.shrink(),
                         ),
-                        cell,
-                      ),
-                    ),
-                ],
-              ),
+                    ],
+                  ),
+              ],
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
@@ -354,4 +576,15 @@ class HandMarkdown extends StatelessWidget {
     }
     return out;
   }
+}
+
+/// 按 `$$...$$` 切出来的一段：要么是 markdown 文本，要么是一条公式。
+class _MathSegment {
+  const _MathSegment._({this.text, this.tex});
+
+  factory _MathSegment.text(String value) => _MathSegment._(text: value);
+  factory _MathSegment.math(String value) => _MathSegment._(tex: value);
+
+  final String? text;
+  final String? tex;
 }

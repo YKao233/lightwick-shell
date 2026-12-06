@@ -23,10 +23,21 @@ Future<ByteData> _bytes(String path) async =>
     ByteData.view((await File(path).readAsBytes()).buffer);
 
 Future<void> _loadFonts() async {
+  kSans = 'Roboto';
   final shot = FontLoader('Shot')..addFont(_bytes(_cjk));
+  final roboto = FontLoader('Roboto')..addFont(_bytes(_cjk));
+  final sans = FontLoader('Noto Sans CJK SC')..addFont(_bytes(_cjk));
+  final sansSc = FontLoader('Noto Sans SC')..addFont(_bytes(_cjk));
   final serif = FontLoader('Noto Serif CJK SC')..addFont(_bytes(_serif));
   final icons = FontLoader('MaterialIcons')..addFont(_bytes(_icons));
-  await Future.wait([shot.load(), serif.load(), icons.load()]);
+  await Future.wait([
+    shot.load(),
+    roboto.load(),
+    sans.load(),
+    sansSc.load(),
+    serif.load(),
+    icons.load(),
+  ]);
 }
 
 int _at(int hour, int minute) => DateTime(
@@ -98,6 +109,7 @@ Future<void> _sottoShot(
   required String dir,
   required Brightness brightness,
   required String name,
+  String? draft,
 }) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
@@ -117,7 +129,7 @@ Future<void> _sottoShot(
       theme: buildTheme(brightness).copyWith(
         textTheme: buildTheme(
           brightness,
-        ).textTheme.apply(fontFamily: 'Shot'),
+        ).textTheme.apply(fontFamily: 'Noto Sans CJK SC'),
       ),
       builder: (ctx, child) => RepaintBoundary(key: key, child: child),
       home: const AgentPage(
@@ -148,6 +160,10 @@ Future<void> _sottoShot(
   expect(find.textContaining('复盘理一下', findRichText: true), findsOneWidget);
   await tester.drag(find.byType(ListView).first, const Offset(0, -1600));
   await tester.pumpAndSettle();
+  if (draft != null) {
+    await tester.enterText(find.byType(TextField), draft);
+    await tester.pumpAndSettle();
+  }
   final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(key));
   final png = await tester.runAsync(() async {
     final image = await boundary.toImage(pixelRatio: 2);
@@ -180,6 +196,13 @@ void main() {
     expect(file.existsSync(), isTrue);
     final state = await FileStateStorage('$dir/agent').loadOrCreate('demo', null);
     expect(state.history.messages.length, 4);
+    final t = state.history.messages
+        .map((m) => m is ModelMessage ? (m.textOutput ?? '') : '')
+        .join();
+    // ignore: avoid_print
+    print('TEXT=${t.runes.map((r) => r.toRadixString(16)).join(",")}');
+    // ignore: avoid_print
+    print('HAS_BEN=${t.contains('本')} HAS_SHI=${t.contains('是')}');
   });
 
   testWidgets('对话排版 · 浅色', (tester) async {
@@ -203,4 +226,18 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('三行草稿输入坞 · $brightness', (tester) async {
+      await tester.runAsync(_loadFonts);
+      await _sottoShot(
+        tester,
+        dir: dir,
+        brightness: brightness,
+        name: 'composer-draft-0.38.1-${brightness.name}',
+        draft: '我想确认一下这件事：如果今天先把卡片做完，明天是不是就能把剩下的安排轻松一点？',
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

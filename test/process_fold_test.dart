@@ -8,7 +8,7 @@ import 'package:lightwick_shell/theme.dart';
 
 Widget _host({required bool busy, List<ProcessStep>? steps}) {
   const t = Tokens.light;
-  const s = SottoSkin.light;
+  const s = ConduitSkin.light;
   return MaterialApp(
       debugShowCheckedModeBanner: false,
       home: Scaffold(

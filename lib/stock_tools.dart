@@ -10,13 +10,13 @@ class StockToolsPage extends StatefulWidget {
   const StockToolsPage({
     super.key,
     required this.service,
-    required this.openLegacy,
+
     this.initialCode,
     this.initialName,
   });
 
   final StockService service;
-  final VoidCallback openLegacy;
+
   final String? initialCode, initialName;
 
   @override
@@ -287,7 +287,7 @@ class _StockToolsPageState extends State<StockToolsPage> {
       if (mounted) {
         setState(
           () => _ocrError = error is PlatformException
-              ? '无法读取相册，请检查权限，或使用原股票网页。'
+              ? '无法读取相册，请检查权限后重试。'
               : _message(error),
         );
       }
@@ -322,19 +322,6 @@ class _StockToolsPageState extends State<StockToolsPage> {
                       _gridSection(context, palette),
                       _divider(palette),
                       _queueSection(context, palette),
-                    ]),
-                    const SizedBox(height: 12),
-                    _card(palette, [
-                      _sectionTitle(context, '显示与兼容', large: true),
-                      const SizedBox(height: 8),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.language_outlined),
-                        title: const Text('原股票网页'),
-                        subtitle: const Text('保留旧版入口'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: widget.openLegacy,
-                      ),
                     ]),
                   ],
                 ),

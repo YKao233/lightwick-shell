@@ -8,11 +8,91 @@
 //   {"ask":{"id":"a3f","tool":"write_note","label":"写便笺","preview":"今天想早点睡"}}
 //   {"done":true}                    说完了
 //   {"err":"..."}                    出错了
+//
+// 另外两条不走 SSE：她退出去 / App 被杀之后，回来先问内核
+//   GET  /api/core/runs/<sid>       这一轮还在不在跑、说到哪了
+//   POST /api/core/runs/<sid>/stop  按停它（回来也能停）
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
 import 'cards.dart';
+
+/// 内核那一轮现在走到哪了。App 断线回来先看它：还在跑就接着看，
+/// 跑完了就把本地断掉的尾巴换成全文。
+class CoreRun {
+  CoreRun({
+    required this.status,
+    required this.text,
+    this.asked = '',
+    this.tools = const [],
+    this.cards = const [],
+    this.asks = const [],
+    this.error,
+    this.updatedAt = 0,
+  });
+
+  /// running / done / error / stopped / interrupted（内核中途重启）
+  final String status;
+
+  /// 已经说出来的全文（内核边跑边写，断线也没停）。
+  final String text;
+
+  /// 她这一轮问的那句话（断线前本地没存住也能靠它对齐气泡）。
+  final String asked;
+
+  /// 这一轮动过的手，按她看的短语给（「查持仓」「翻股票池」）。
+  final List<String> tools;
+
+  /// 断线时丢掉的卡，靠这里补回来。
+  final List<HandCard> cards;
+
+  /// 还没点的确认（断线重连时靠它补弹底栏）。
+  final List<Map<String, dynamic>> asks;
+
+  final String? error;
+  final int updatedAt;
+
+  bool get running => status == 'running';
+
+  bool get failed => status == 'error' || status == 'interrupted';
+
+  static CoreRun? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final status = map['status'];
+    if (status is! String || status.isEmpty) return null;
+    final tools = <String>[];
+    for (final item in (map['tools'] as List? ?? const [])) {
+      // 桥回的是「短语字符串」；老内核回的是 {label: …}。两种都认。
+      if (item is String) {
+        tools.add(item);
+      } else if (item is Map && item['label'] is String) {
+        tools.add(item['label'] as String);
+      }
+    }
+    final cards = <HandCard>[];
+    for (final item in (map['cards'] as List? ?? const [])) {
+      if (item is! Map) continue;
+      final card = HandCard.fromJson(Map<String, dynamic>.from(item));
+      if (card.id.isNotEmpty) cards.add(card);
+    }
+    final asks = <Map<String, dynamic>>[];
+    for (final item in (map['asks'] as List? ?? const [])) {
+      if (item is Map && item['id'] is String) asks.add(Map<String, dynamic>.from(item));
+    }
+    return CoreRun(
+      status: status,
+      text: (map['text'] ?? '').toString(),
+      asked: (map['asked'] ?? '').toString(),
+      tools: tools,
+      cards: cards,
+      asks: asks,
+      error: map['error'] is String ? map['error'] as String : null,
+      updatedAt: map['updatedAt'] is num ? (map['updatedAt'] as num).toInt() : 0,
+    );
+  }
+}
 
 /// 内核推回来的一件事。
 class CoreEvent {
@@ -87,6 +167,8 @@ class CoreChat {
     required String sid,
     required String text,
     String? model,
+    /// 「深度思考」开着就传 'high'，关着传 null；桥会把它翻成 ACP 的 reasoning_effort。
+    String? reasoning,
     String? imageBase64,
     String? imageMime,
     List<Map<String, String>>? files,
@@ -96,6 +178,7 @@ class CoreChat {
       'sid': sid,
       'text': text,
       if (model != null && model.trim().isNotEmpty) 'model': model.trim(),
+      if (reasoning != null && reasoning.isNotEmpty) 'reasoning': reasoning,
       if (imageBase64 != null) 'image': {'mime': imageMime ?? 'image/jpeg', 'base64': imageBase64},
       // 文件（docx/pdf/xlsx…）：内核落盘到 日常/上传/，再把路径拼给她。
       if (files != null && files.isNotEmpty) 'files': files,
@@ -107,7 +190,7 @@ class CoreChat {
     final response = await _client.send(request);
     if (response.statusCode != 200) {
       final raw = await response.stream.bytesToString();
-      throw CoreError(raw.isEmpty ? '内核没回话（${response.statusCode}）' : _detail(raw, response.statusCode));
+      throw CoreError(raw.isEmpty ? '内核没回话（${response.statusCode}）' : _detail(raw, response.statusCode), status: response.statusCode);
     }
 
     var buffer = '';
@@ -142,7 +225,38 @@ class CoreChat {
       body: jsonEncode({'id': id, 'allow': allow}),
     );
     if (response.statusCode != 200) {
-      throw CoreError('确认没送出去（${response.statusCode}）');
+      throw CoreError('确认没送出去（${response.statusCode}）', status: response.statusCode);
+    }
+  }
+
+  Map<String, String> get _jsonHeaders => {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Cookie': 'harness_panel=$token',
+      };
+
+  /// 问内核：这一轮还在不在跑、说到哪了。没跑过/没记录就回 null。
+  Future<CoreRun?> runStatus(String sid) async {
+    final response = await _client.get(Uri.parse('$baseUrl/api/core/runs/$sid'), headers: _jsonHeaders);
+    if (response.statusCode == 404) return null;
+    if (response.statusCode != 200) {
+      throw CoreError('拿不到这一轮的状态（${response.statusCode}）', status: response.statusCode);
+    }
+    final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    if (decoded is! Map) return null;
+    return CoreRun.fromJson(decoded['run']);
+  }
+
+  /// 按停后台那一轮。她退出去过、SSE 早断了，也照样停得下。
+  Future<void> stopRun(String sid) async {
+    final response = await _client.post(
+      Uri.parse('$baseUrl/api/core/runs/$sid/stop'),
+      headers: _jsonHeaders,
+      body: '{}',
+    );
+    if (response.statusCode == 404) return; // 已经停了
+    if (response.statusCode != 200) {
+      throw CoreError('没停成（${response.statusCode}）', status: response.statusCode);
     }
   }
 
@@ -161,8 +275,11 @@ String _detail(String raw, int status) {
 }
 
 class CoreError implements Exception {
-  CoreError(this.message);
+  CoreError(this.message, {this.status});
   final String message;
+
+  /// HTTP 状态码（409 表示「这一串还在跑」）。
+  final int? status;
   @override
   String toString() => message;
 }

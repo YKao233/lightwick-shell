@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// 「心声岛」只用于小助手，不影响其他页面的手帐主题。
-class SottoSkin {
-  const SottoSkin({
+/// 「Conduit」是小助手专用的材质：白纸、黑字、一层薄雾，不跟着整机
+/// 手帐主题走。换肤、换壁纸都不该把这块的安静弄丢。
+class ConduitSkin {
+  const ConduitSkin({
     required this.canvas,
     required this.ink,
     required this.muted,
@@ -16,9 +17,8 @@ class SottoSkin {
     required this.outgoing,
     required this.quote,
     required this.shadow,
-    required this.pink,
+    required this.accent,
     required this.heart,
-    required this.wallpaper,
   });
 
   final Color canvas,
@@ -30,70 +30,87 @@ class SottoSkin {
       outgoing,
       quote,
       shadow,
-      pink,
+      accent,
       heart;
-  final String wallpaper;
 
-  static SottoSkin of(BuildContext context) =>
+  static ConduitSkin of(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark ? dark : light;
 
+  /// 弹层后面那层暗幕。Conduit 用纯黑半透明，不用带色的。
   Color get scrim =>
-      this == dark ? const Color(0x66050913) : const Color(0x4D241D2D);
-  Color get selected => pink.withValues(alpha: 0.10);
-  Color get handle => muted.withValues(alpha: 0.35);
+      this == dark ? const Color(0x99000000) : const Color(0x52000000);
+  Color get selected =>
+      this == dark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F5);
+  Color get handle => muted.withValues(alpha: 0.32);
+  /// 旧调用点沿用的名字：卡片、记忆条上的品牌色。
+  Color get pink => heart;
 
-  TextStyle heading(BuildContext context) =>
-      serifStyle(Tokens.of(context), size: titleSize, color: ink);
-  TextStyle detail(BuildContext context) =>
-      sansStyle(Tokens.of(context), size: smallSize, color: muted, height: 1.5);
+  TextStyle heading(BuildContext context) => sansStyle(
+    Tokens.of(context),
+    size: 27,
+    weight: FontWeight.w700,
+    color: ink,
+    height: 1.24,
+    letterSpacing: -0.3,
+  );
+  TextStyle body(BuildContext context) => sansStyle(
+    Tokens.of(context),
+    size: bodySize,
+    color: ink,
+    height: 1.65,
+  );
+  TextStyle detail(BuildContext context) => sansStyle(
+    Tokens.of(context),
+    size: smallSize,
+    color: muted,
+    height: 1.5,
+  );
 
-  static const glassBlur = 8.0;
-  static const bodySize = 14.0;
-  static const smallSize = 12.0;
-  static const titleSize = 17.0;
+  static const glassBlur = 22.0;
+  static const bodySize = 16.5;
+  static const smallSize = 12.5;
+  static const titleSize = 15.5;
   static const target = 44.0;
-  static const panel = 22.0;
-  static const bubble = 20.0;
+  static const panel = 28.0;
+  static const bubble = 22.0;
+  static const capsule = 28.0;
   static const pill = 999.0;
   static const followSlop = 8.0;
-  static const pageGutter = 12.0;
-  static const composerPad = R.xs;
-  static const flower = 'assets/art/agent-sotto-flower.png';
+  static const pageGutter = 16.0;
 
-  /// 小花的头像：垂耳小狗 + 耳后一朵花，2026-12-02 重画。
+  static const flower = 'assets/art/agent-sotto-flower.png';
   static const avatar = 'assets/art/agent-sotto-avatar.png';
+  static const mark = 'assets/art/agent-sotto-mark.png';
   static const user = 'assets/art/agent-sotto-user.png';
 
-  static const light = SottoSkin(
-    canvas: Color(0xFFE8E6E8),
-    ink: Color(0xFF292735),
-    muted: Color(0xFF534B5D),
-    line: Color(0xD9FFFFFF),
-    chrome: Color(0xE8F7F5F7),
-    incoming: Color(0xE0FAF9FA),
-    outgoing: Color(0xE6EEEBF0),
-    quote: Color(0xF2F9F7F9),
-    shadow: Color(0x122B2235),
-    pink: Color(0xFF8C3D62),
-    heart: Color(0xFFA54E76),
-    wallpaper: 'assets/art/agent-sotto-light.webp',
+  static const light = ConduitSkin(
+    canvas: Color(0xFFFFFFFF),
+    ink: Color(0xFF0B0B0C),
+    muted: Color(0xFF6E6E73),
+    line: Color(0xFFE9E9EC),
+    chrome: Color(0xF2FFFFFF),
+    incoming: Color(0xFFF4F4F6),
+    outgoing: Color(0xFFF4F4F6),
+    quote: Color(0xFFF7F7F9),
+    shadow: Color(0x14000000),
+    accent: Color(0xFF0B0B0C),
+    heart: Color(0xFFB56684),
   );
-  static const dark = SottoSkin(
-    canvas: Color(0xFF0A1525),
-    ink: Color(0xFFF4F0F5),
-    muted: Color(0xFFDAD2E1),
-    line: Color(0x31D9DFEC),
-    chrome: Color(0xEA263247),
-    incoming: Color(0xE02C394D),
-    outgoing: Color(0xE6344660),
-    quote: Color(0xEB27374E),
-    shadow: Color(0x29000000),
-    pink: Color(0xFFF5B2CE),
-    heart: Color(0xFFF1A7CB),
-    wallpaper: 'assets/art/agent-sotto-dark.webp',
+  static const dark = ConduitSkin(
+    canvas: Color(0xFF000000),
+    ink: Color(0xFFF5F5F7),
+    muted: Color(0xFF9A9AA0),
+    line: Color(0xFF26262A),
+    chrome: Color(0xE61C1C1E),
+    incoming: Color(0xFF1C1C1E),
+    outgoing: Color(0xFF1C1C1E),
+    quote: Color(0xFF141416),
+    shadow: Color(0x40000000),
+    accent: Color(0xFFF5F5F7),
+    heart: Color(0xFFE2A5B8),
   );
 
-  BoxDecoration surface(Color color, double radius, {double blur = 8}) =>
+  BoxDecoration surface(Color color, double radius, {double blur = 16}) =>
       BoxDecoration(
         color: color,
         borderRadius: BorderRadius.circular(radius),
@@ -108,16 +125,23 @@ class SottoSkin {
       );
 }
 
-/// 所有助手磨砂控件共用这一层；调用端只选形状，不另配背景材质。
-class SottoGlass extends StatelessWidget {
-  const SottoGlass({super.key, required this.radius, required this.child});
+/// 页头胶囊和输入坞共用的一层薄雾。只给「浮在内容上」的控件用；
+/// 弹层、卡片用实心的 [ConduitPanel]。
+class ConduitGlass extends StatelessWidget {
+  const ConduitGlass({
+    super.key,
+    required this.radius,
+    required this.child,
+    this.color,
+  });
 
   final double radius;
   final Widget child;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    final s = SottoSkin.of(context);
+    final s = ConduitSkin.of(context);
     final corners = BorderRadius.circular(radius);
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -125,8 +149,8 @@ class SottoGlass extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: s.shadow,
-            blurRadius: 14,
-            offset: const Offset(0, 3),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
           ),
         ],
       ),
@@ -134,14 +158,14 @@ class SottoGlass extends StatelessWidget {
         borderRadius: corners,
         child: BackdropFilter(
           filter: ui.ImageFilter.blur(
-            sigmaX: SottoSkin.glassBlur,
-            sigmaY: SottoSkin.glassBlur,
+            sigmaX: ConduitSkin.glassBlur,
+            sigmaY: ConduitSkin.glassBlur,
           ),
           child: Material(
             type: MaterialType.transparency,
             child: Ink(
               decoration: BoxDecoration(
-                color: s.chrome,
+                color: color ?? s.chrome,
                 borderRadius: corners,
                 border: Border.all(color: s.line),
               ),
@@ -154,7 +178,42 @@ class SottoGlass extends StatelessWidget {
   }
 }
 
-Future<T?> showSottoSheet<T>(
+/// 实心面板：弹层、对话框、卡片的底。和玻璃分开，是为了不让一整张
+/// 列表都糊在后面的正文上。
+class ConduitPanel extends StatelessWidget {
+  const ConduitPanel({
+    super.key,
+    required this.radius,
+    required this.child,
+    this.sideBorder = true,
+  });
+
+  final BorderRadius radius;
+  final Widget child;
+  final bool sideBorder;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ConduitSkin.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: s.canvas,
+        borderRadius: radius,
+        border: sideBorder ? Border.all(color: s.line) : null,
+        boxShadow: [
+          BoxShadow(
+            color: s.shadow,
+            blurRadius: 36,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: ClipRRect(borderRadius: radius, child: child),
+    );
+  }
+}
+
+Future<T?> showConduitSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
 }) => showModalBottomSheet<T>(
@@ -164,65 +223,72 @@ Future<T?> showSottoSheet<T>(
   showDragHandle: false,
   backgroundColor: Colors.transparent,
   elevation: 0,
-  barrierColor: SottoSkin.of(context).scrim,
-  builder: (context) => SafeArea(
-    top: false,
-    child: Padding(
-      padding: EdgeInsets.fromLTRB(
-        SottoSkin.pageGutter,
-        8,
-        SottoSkin.pageGutter,
-        8 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: LayoutBuilder(
-        builder: (_, constraints) => ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: constraints.maxHeight * .86),
+  barrierColor: ConduitSkin.of(context).scrim,
+  builder: (context) {
+    final s = ConduitSkin.of(context);
+    final screen = MediaQuery.sizeOf(context);
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 560,
+            maxHeight: screen.height * .88,
+          ),
           child: SizedBox(
             width: double.infinity,
-            child: SottoGlass(
-              radius: SottoSkin.panel,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    margin: const EdgeInsets.only(top: 10, bottom: 4),
-                    width: 32,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(SottoSkin.pill),
-                      color: SottoSkin.of(context).handle,
+            child: ConduitPanel(
+              key: const ValueKey('conduit-sheet'),
+              radius: const BorderRadius.vertical(top: Radius.circular(28)),
+              sideBorder: false,
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10, bottom: 6),
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(ConduitSkin.pill),
+                          color: s.handle,
+                        ),
+                      ),
                     ),
-                  ),
-                  Flexible(child: Builder(builder: builder)),
-                ],
+                    Flexible(child: Builder(builder: builder)),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  ),
+    );
+  },
 );
 
-Future<T?> showSottoDialog<T>(
+Future<T?> showConduitDialog<T>(
   BuildContext context, {
   required String title,
   required WidgetBuilder content,
   required List<Widget> Function(BuildContext) actions,
 }) => showDialog<T>(
   context: context,
-  barrierColor: SottoSkin.of(context).scrim,
+  barrierColor: ConduitSkin.of(context).scrim,
   builder: (ctx) {
-    final s = SottoSkin.of(ctx);
+    final s = ConduitSkin.of(ctx);
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
       constraints: const BoxConstraints(maxWidth: 360),
-      child: SottoGlass(
-        radius: SottoSkin.panel,
+      child: ConduitPanel(
+        radius: BorderRadius.circular(26),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+          padding: const EdgeInsets.fromLTRB(22, 22, 22, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -233,13 +299,20 @@ Future<T?> showSottoDialog<T>(
               ),
               const SizedBox(height: 8),
               DefaultTextStyle(
-                style: s.detail(ctx),
+                style: s.detail(ctx).copyWith(height: 1.6),
                 child: Builder(builder: content),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               TextButtonTheme(
                 data: TextButtonThemeData(
-                  style: TextButton.styleFrom(foregroundColor: s.pink),
+                  style: TextButton.styleFrom(
+                    foregroundColor: s.accent,
+                    textStyle: sansStyle(
+                      Tokens.of(ctx),
+                      size: 14.5,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
                 ),
                 child: OverflowBar(
                   alignment: MainAxisAlignment.end,
@@ -256,8 +329,8 @@ Future<T?> showSottoDialog<T>(
 );
 
 /// 模型和对话共用选项样式与选中反馈。
-class SottoOption extends StatelessWidget {
-  const SottoOption({
+class ConduitOption extends StatelessWidget {
+  const ConduitOption({
     super.key,
     required this.label,
     required this.onTap,
@@ -265,19 +338,23 @@ class SottoOption extends StatelessWidget {
     this.selected = false,
     this.unavailableLabel,
     this.onLongPress,
+    this.trailing,
   });
 
   final String label, detail;
   final bool selected;
+  /// 右侧那行小字（会话列表用来放最近一次改动的时间）。
+  final String? trailing;
   final String? unavailableLabel;
   final VoidCallback? onTap, onLongPress;
 
   @override
   Widget build(BuildContext context) {
-    final s = SottoSkin.of(context);
-    final radius = BorderRadius.circular(R.md);
+    final s = ConduitSkin.of(context);
+    final t = Tokens.of(context);
+    final radius = BorderRadius.circular(14);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
       child: Semantics(
         selected: selected,
         enabled: onTap != null,
@@ -292,11 +369,11 @@ class SottoOption extends StatelessWidget {
             onTap: onTap,
             onLongPress: onLongPress,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: SottoSkin.target),
+              constraints: const BoxConstraints(minHeight: 50),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
+                  horizontal: 12,
+                  vertical: 10,
                 ),
                 child: Row(
                   children: [
@@ -310,20 +387,35 @@ class SottoOption extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: sansStyle(
-                              Tokens.of(context),
-                              size: SottoSkin.bodySize,
+                              t,
+                              size: 15,
+                              weight: FontWeight.w500,
                               color: onTap == null ? s.muted : s.ink,
+                              height: 1.35,
                             ),
                           ),
                           if (detail.isNotEmpty)
-                            Text(detail, style: s.detail(context)),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(detail, style: s.detail(context)),
+                            ),
                         ],
                       ),
                     ),
-                    if (selected || unavailableLabel != null)
-                      const SizedBox(width: 8),
+                    if (trailing != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 10),
+                        child: Text(trailing!, style: s.detail(context)),
+                      ),
                     if (selected)
-                      Icon(Icons.check_rounded, size: 18, color: s.pink)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 10),
+                        child: Icon(
+                          Icons.check_rounded,
+                          size: 19,
+                          color: s.accent,
+                        ),
+                      )
                     else if (unavailableLabel != null)
                       Text(unavailableLabel!, style: s.detail(context)),
                   ],
@@ -337,17 +429,17 @@ class SottoOption extends StatelessWidget {
   }
 }
 
-Widget sottoTextToolbar(
+Widget conduitTextToolbar(
   BuildContext context, {
   required TextSelectionToolbarAnchors anchors,
   required List<ContextMenuButtonItem> buttonItems,
 }) {
   if (buttonItems.isEmpty) return const SizedBox.shrink();
-  final s = SottoSkin.of(context);
+  final s = ConduitSkin.of(context);
   return TextSelectionToolbar(
     anchorAbove: anchors.primaryAnchor,
     anchorBelow: anchors.secondaryAnchor ?? anchors.primaryAnchor,
-    toolbarBuilder: (_, child) => SottoGlass(radius: R.lg, child: child),
+    toolbarBuilder: (_, child) => ConduitGlass(radius: 14, child: child),
     children: [
       for (final item in buttonItems)
         TextButton(

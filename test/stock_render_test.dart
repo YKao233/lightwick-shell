@@ -15,6 +15,7 @@ const out = String.fromEnvironment('STOCK_PREVIEW_PNG');
 const cjk = String.fromEnvironment('STOCK_PREVIEW_FONT');
 const icons = String.fromEnvironment('STOCK_PREVIEW_ICONS');
 const holdings = bool.fromEnvironment('STOCK_PREVIEW_HOLDINGS');
+const settings = bool.fromEnvironment('STOCK_PREVIEW_SETTINGS');
 
 Map<String, Object?> _previewPayload() {
   final raw = payload();
@@ -71,7 +72,11 @@ void main() {
         builder: (_, child) => RepaintBoundary(key: key, child: child),
         home: StockPage(
           load: () async => StockSnapshot.fromJson(_previewPayload(), now: now),
-          openTools: () {},
+          initialTab: settings
+              ? 3
+              : holdings
+              ? 1
+              : 0,
         ),
       ),
     );
@@ -83,8 +88,6 @@ void main() {
     });
     await tester.pumpAndSettle();
     if (holdings) {
-      await tester.tap(find.text('持仓'));
-      await tester.pumpAndSettle();
       expect(find.text('示例科技'), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
